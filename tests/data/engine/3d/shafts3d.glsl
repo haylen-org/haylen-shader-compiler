@@ -1,0 +1,101 @@
+// The shafts of light of a 3D view, the rays that a bright light casts through a dusty or hazy air past the edges of what hides it. The program `shafts3d_mask` draws, into an image of half the size of the view, the light that the open sky around a light gives off: the light times a glow that fades from its place, where no surface hides it, by the share of the four pixels of the depth image under each pixel. The program `shafts3d_blur` spreads that light along the line from each pixel toward the light with eight lookups, each nearer to the light than the one before by the same share of the distance that is left, and three passes, each of whose steps spans the eight lookups of the pass before, so the lookups of the three passes follow each other without gaps at every distance from the light and add up to the shafts. The program `shafts3d_combine` adds the shafts to the light of the view, expanding and compressing again the light of a view of 8 bits.
+@include haylen/screen.glsl
+@include haylen/view3d.glsl
+@include haylen/tone3d.glsl
+
+@fs shafts3d_mask_fs
+// The light: its place on the images as a share of their size, as they lie in memory, its distance along the camera, or 0 for a light at infinity, and 1 for a light with a place. The color of the light times the intensity of the shafts. The glow: the radius of the glow around the light as a share of the height of the view, which a tile of a capture scales to the height of the whole image, the aspect of the view and the depth that the depth image holds where no surface drew. The area: 1 over the size of the image of half the size. The numbers of the view that turn a depth into a distance, whose size row holds the size of the view in pixels.
+layout(binding=0) uniform shafts3d_mask_params {
+    vec4 light;
+    vec4 light_color;
+    vec4 glow;
+    vec4 area;
+    vec4 view_size;
+    vec4 view_projection;
+    vec4 view_offsets;
+    vec4 view_depth;
+};
+@sample_type depth_image depth
+@sampler_type depth_sampler nonfiltering
+layout(binding=0) uniform texture2D depth_image;
+layout(binding=0) uniform sampler depth_sampler;
+
+out vec4 frag_color;
+
+@include_block haylen_view3d
+
+// Whether no surface hides the light at a pixel of the depth image: no surface drew there, or for a light with a place, the surface there lies past the light.
+float sees(ivec2 pixel) {
+    float depth = texelFetch(sampler2D(depth_image, depth_sampler), min(pixel, ivec2(view_size.xy) - 1), 0).r;
+    bool past = light.w > 0.5 && haylen_view_distance(depth, view_size, view_offsets, view_depth) >= light.z;
+    return depth == glow.z || past ? 1.0 : 0.0;
+}
+
+void main() {
+    ivec2 first = ivec2(gl_FragCoord.xy) * 2;
+    float seen = (sees(first) + sees(first + ivec2(1, 0)) + sees(first + ivec2(0, 1)) + sees(first + ivec2(1, 1))) * 0.25;
+    vec2 place = gl_FragCoord.xy * area.xy;
+    float reach = clamp(1.0 - length((place - light.xy) * vec2(glow.y, 1.0)) / glow.x, 0.0, 1.0);
+    frag_color = vec4(light_color.rgb * seen * reach * reach, 1.0);
+}
+@end
+
+@fs shafts3d_blur_fs
+// The light: its place on the images as a share of their size. The settings: 1 over the size of the images, and the share of the stride that each lookup of the pass moves by, which each pass multiplies by 8. The way: the share of the way to the light that the lookups gather the glow along, the share of the way that they stop short of, and the most pixels of the images that a lookup lands away from its pixel, 0 for no bound.
+layout(binding=0) uniform shafts3d_blur_params {
+    vec4 light;
+    vec4 settings;
+    vec4 way;
+};
+layout(binding=0) uniform texture2D source_image;
+layout(binding=0) uniform sampler source_sampler;
+
+out vec4 frag_color;
+
+void main() {
+    // A tile of a capture gathers the glow at most its reach away, which shortens the way of a pixel far from the light alike in every tile.
+    vec2 place = gl_FragCoord.xy * settings.xy;
+    vec2 away = place - light.xy;
+    float share = way.x;
+    if (way.z > 0.0) {
+        share = min(share, way.z / max(length(away / settings.xy), 1e-4));
+    }
+    float stride = -log(max(1.0 - share, way.y)) * 0.125 * settings.z;
+    vec3 sum = vec3(0.0);
+    for (int index = 0; index < 8; ++index) {
+        sum += textureLod(sampler2D(source_image, source_sampler), light.xy + away * exp(-stride * float(index)), 0.0).rgb;
+    }
+    frag_color = vec4(sum * 0.125, 1.0);
+}
+@end
+
+@fs shafts3d_combine_fs
+// The settings: 1 for a view whose light is compressed as x / (1 + x), as in a view of 8 bits, and 1 over the size of the view.
+layout(binding=0) uniform shafts3d_combine_params {
+    vec4 settings;
+};
+@sampler_type light_sampler nonfiltering
+layout(binding=0) uniform texture2D light_image;
+layout(binding=0) uniform sampler light_sampler;
+layout(binding=1) uniform texture2D shafts_image;
+layout(binding=1) uniform sampler shafts_sampler;
+
+out vec4 frag_color;
+
+@include_block haylen_tone3d
+
+void main() {
+    vec4 light = texelFetch(sampler2D(light_image, light_sampler), ivec2(gl_FragCoord.xy), 0);
+    vec3 shafts = textureLod(sampler2D(shafts_image, shafts_sampler), gl_FragCoord.xy * settings.yz, 0.0).rgb;
+    vec3 color = settings.x > 0.5 ? haylen_expand_light(light.rgb) : light.rgb;
+    color += shafts;
+    if (settings.x > 0.5) {
+        color = color / (1.0 + color);
+    }
+    frag_color = vec4(color, light.a);
+}
+@end
+
+@program shafts3d_mask screen_vs shafts3d_mask_fs
+@program shafts3d_blur screen_vs shafts3d_blur_fs
+@program shafts3d_combine screen_vs shafts3d_combine_fs

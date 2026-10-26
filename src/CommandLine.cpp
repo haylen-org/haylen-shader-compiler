@@ -1,0 +1,166 @@
+#include "haylen/shaderc/CommandLine.hpp"
+
+#include <algorithm>
+#include <format>
+#include <ostream>
+#include <stdexcept>
+
+#include "Names.hpp"
+#include "PathText.hpp"
+#include "haylen/shaderc/CompileError.hpp"
+#include "haylen/shaderc/PackageWriter.hpp"
+
+namespace haylen::shaderc {
+
+int CommandLine::run(std::span<const std::string_view> arguments, std::ostream& out, std::ostream& err) {
+    if (std::ranges::find(arguments, "--help") != arguments.end()) {
+        out << usage();
+        return kSuccess;
+    }
+    if (std::ranges::find(arguments, "--version") != arguments.end()) {
+        out << "haylen-shaderc " << HAYLEN_SHADERC_VERSION << '\n';
+        return kSuccess;
+    }
+
+    const Parsed parsed = parse(arguments);
+    if (!parsed.arguments) {
+        err << "haylen-shaderc: error: " << parsed.error << "\nRun \"haylen-shaderc --help\" to see how to use it.\n";
+        return kBadArguments;
+    }
+
+    try {
+        const Compiler compiler;
+        const Package package = compiler.compile(parsed.arguments->options);
+        PackageWriter::save(package, parsed.arguments->output);
+    } catch (const std::invalid_argument& error) {
+        err << "haylen-shaderc: error: " << error.what() << "\nRun \"haylen-shaderc --help\" to see how to use it.\n";
+        return kBadArguments;
+    } catch (const CompileError& error) {
+        for (const Diagnostic& diagnostic : error.getDiagnostics()) {
+            err << diagnostic.toString() << '\n';
+        }
+        return kCompileFailed;
+    } catch (const std::runtime_error& error) {
+        err << "haylen-shaderc: error: " << error.what() << '\n';
+        return kCompileFailed;
+    }
+    return kSuccess;
+}
+
+CommandLine::Parsed CommandLine::parse(std::span<const std::string_view> arguments) {
+    Arguments result;
+    std::optional<std::filesystem::path> input;
+    std::optional<std::filesystem::path> output;
+    for (std::size_t index = 0; index < arguments.size(); ++index) {
+        const std::string_view argument = arguments[index];
+        const bool takesValue = argument == "--output" || argument == "--include" || argument == "--target" || argument == "--metal-library" || argument == "--port-from" || argument == "--port-command";
+        if (!takesValue && argument.starts_with('-') && argument.size() > 1) {
+            return {.error = std::format("The option \"{}\" does not exist.", argument)};
+        }
+        if (!takesValue) {
+            if (input) {
+                return {.error = std::format("The command takes one input file, but it is given \"{}\" and \"{}\".", PathText::of(*input), argument)};
+            }
+            input = PathText::from(argument);
+            continue;
+        }
+
+        if (index + 1 == arguments.size() || arguments[index + 1].empty()) {
+            return {.error = std::format("The option \"{}\" needs a value after it.", argument)};
+        }
+        const std::string_view value = arguments[++index];
+        if (argument == "--output") {
+            if (output) {
+                return {.error = "The option \"--output\" is given twice."};
+            }
+            output = PathText::from(value);
+        } else if (argument == "--include") {
+            result.options.includes.push_back(PathText::from(value));
+        } else if (argument == "--port-from" || argument == "--port-command") {
+            if (!result.options.port) {
+                result.options.port = Compiler::PortTool{};
+            }
+            if (argument == "--port-command") {
+                result.options.port->command.emplace_back(value);
+                continue;
+            }
+            const std::optional<Package::Target> target = Package::targetFromName(value);
+            if (!target) {
+                return {.error = std::format("The target \"{}\" does not exist. The targets are {}.", value, targetList())};
+            }
+            result.options.port->from = *target;
+        } else if (argument == "--metal-library") {
+            Compiler::MetalLibrary library;
+            if (std::optional<std::string> error = parseMetalLibrary(value, library)) {
+                return {.error = std::move(*error)};
+            }
+            result.options.metalLibraries.push_back(std::move(library));
+        } else {
+            const std::optional<Package::Target> target = Package::targetFromName(value);
+            if (!target) {
+                return {.error = std::format("The target \"{}\" does not exist. The targets are {}.", value, targetList())};
+            }
+            result.options.targets.push_back(*target);
+        }
+    }
+
+    if (!input) {
+        return {.error = "The command needs an input file, such as \"haylen-shaderc sprite.glsl --output sprite.shader\"."};
+    }
+    if (!output) {
+        return {.error = "The command needs the package to write, which \"--output\" names."};
+    }
+    result.options.input = *input;
+    result.output = *output;
+    return {.arguments = std::move(result)};
+}
+
+std::optional<std::string> CommandLine::parseMetalLibrary(std::string_view value, Compiler::MetalLibrary& library) {
+    // A Metal library reads "target=sdk,triple".
+    const std::size_t equals = value.find('=');
+    const std::size_t comma = value.find(',', equals == std::string_view::npos ? 0 : equals);
+    if (equals == std::string_view::npos || comma == std::string_view::npos || comma == equals + 1 || comma + 1 == value.size()) {
+        return std::format("The Metal library \"{}\" names no target, SDK and triple. Write it as \"--metal-library msl-macos=macosx,air64-apple-macos12.0\".", value);
+    }
+    const std::optional<Package::Target> target = Package::targetFromName(value.substr(0, equals));
+    if (!target) {
+        return std::format("The target \"{}\" does not exist. The targets are {}.", value.substr(0, equals), targetList());
+    }
+    library.target = *target;
+    library.sdk = std::string(value.substr(equals + 1, comma - equals - 1));
+    library.triple = std::string(value.substr(comma + 1));
+    return std::nullopt;
+}
+
+std::string CommandLine::targetList() {
+    std::vector<std::string_view> names;
+    for (const Package::Target target : Package::kTargets) {
+        names.push_back(Package::targetName(target));
+    }
+    return Names::quoted(names, "and");
+}
+
+std::string CommandLine::usage() {
+    return std::format(R"(Usage: haylen-shaderc <input.glsl> --output <file.shader> [options]
+
+Compiles a source of the Haylen shader language into a Haylen shader package, with every variant that its "@variants" tags declare.
+
+Options:
+  --output <file>               The package to write.
+  --include <folder>            A folder where "@include" looks for files after the folder of the file that includes them. Repeat it for more folders, which it searches in order.
+  --target <name>               Compiles for this target. Repeat it for more targets. Without it, every target compiles.
+  --metal-library <target>=<sdk>,<triple>
+                                Compiles every source of a Metal target into a Metal library with the toolchain of Xcode, for the SDK and the target triple given, such as "msl-macos=macosx,air64-apple-macos12.0". Repeat it for more targets.
+  --port-command <argument>     An argument of the shader tool of a port, which runs once for every stage of the target that "--port-from" names, with the file of its code and the file to write after the arguments, and writes the target "port". Repeat it for every argument.
+  --port-from <target>          The target whose code the shader tool of the port reads, "spirv" when it is not given.
+  --help                        Shows this help.
+  --version                     Shows the version.
+
+Targets: {}.
+
+Exit status: 0 when the package is written, 1 when the source does not compile or the package cannot be written, and 2 when the arguments are wrong.
+)",
+                       targetList());
+}
+
+} // namespace haylen::shaderc

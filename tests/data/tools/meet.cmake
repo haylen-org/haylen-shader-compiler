@@ -1,0 +1,12 @@
+# Writes the file NAME into the folder FOLDER and waits until the folder holds COUNT files, so it ends only while that many tools run at the same time, and fails after ten seconds.
+file(TOUCH "${FOLDER}/${NAME}")
+foreach(attempt RANGE 200)
+  file(GLOB arrived "${FOLDER}/*")
+  list(LENGTH arrived count)
+  if(count GREATER_EQUAL COUNT)
+    message("Met ${count} tools.")
+    return()
+  endif()
+  execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 0.05)
+endforeach()
+message(FATAL_ERROR "Only ${count} of ${COUNT} tools ran at the same time.")

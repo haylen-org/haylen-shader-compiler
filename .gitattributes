@@ -1,0 +1,2 @@
+# The CMake modules, the pins and the patches of the dependencies check out with the line endings that the repository keeps on every system, so each patch applies byte for byte and every hash of these files, such as the key of a patched package and the keys of the caches of CI, is the same on every system.
+/cmake/** text eol=lf

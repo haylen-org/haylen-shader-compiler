@@ -1,0 +1,50 @@
+name: Measure the Lines
+
+# Times the whole "mesh3d" of the engine from an empty cache, unchanged and after one line of comment, with the pinned compiler and with the one of this branch, each on a machine of its own.
+on:
+  push:
+    branches: ["measure-lines"]
+
+jobs:
+  measure:
+    name: Measure ${{ matrix.compiler }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: Pinned
+            options: ""
+          - compiler: Branch
+            options: "--fast-compression"
+    runs-on: macos-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: haylen-org/haylen
+          ref: cc93ee5de0208fd675154881e430fcd6a9c74b6f
+          path: haylen
+          sparse-checkout: engine/shaders
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+      - name: Install the Metal toolchain where the image lacks it
+        run: xcrun -sdk macosx metal --version > /dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+      - name: Download the pinned compiler
+        if: matrix.compiler == 'Pinned'
+        run: |
+          curl -fsSL -o pinned.tar.gz https://github.com/haylen-org/haylen-shader-compiler/releases/download/v1.0.0/haylen-shaderc-1.0.0-macos-universal.tar.gz
+          echo "19d121df78f6766e7073a3ceb2b754a250399abc69f45238e72e2a570e089a06  pinned.tar.gz" | shasum -a 256 -c
+          mkdir build
+          tar -xzf pinned.tar.gz -C build
+      - name: Build the compiler of the branch
+        if: matrix.compiler == 'Branch'
+        run: |
+          pip install ninja
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target haylen-shaderc
+      - name: Tell the machine
+        run: sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize && df -h .
+      - name: Measure the three cases without source maps
+        run: python3 -u tools/measure.py --maps-off ${{ matrix.options }} haylen build/haylen-shaderc "$RUNNER_TEMP/measure"

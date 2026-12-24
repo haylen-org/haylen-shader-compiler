@@ -8,6 +8,7 @@
 
 #include "Names.hpp"
 #include "PathText.hpp"
+#include "SourceDigest.hpp"
 #include "haylen/shaderc/CompileError.hpp"
 #include "haylen/shaderc/PackageWriter.hpp"
 
@@ -19,7 +20,7 @@ int CommandLine::run(std::span<const std::string_view> arguments, std::ostream& 
         return kSuccess;
     }
     if (std::ranges::find(arguments, "--version") != arguments.end()) {
-        out << "haylen-shaderc " << HAYLEN_SHADERC_VERSION << '\n';
+        out << "haylen-shaderc " << HAYLEN_SHADERC_VERSION << "\nDigest of the sources: " << SourceDigest::kValue << '\n';
         return kSuccess;
     }
 
@@ -202,7 +203,7 @@ Options:
   --source-map                  Writes the file and the line of the source of every statement into the code of the SPIR-V, Metal and HLSL targets and the source with its lines into the Metal libraries, so the captures of GPU tools show the source.
   --without <feature>           Leaves out every variant that takes the feature, such as a feature that an app never draws with. A feature that the source does not declare leaves out nothing. Repeat it for more features.
   --help                        Shows this help.
-  --version                     Shows the version.
+  --version                     Shows the version and the digest of the sources that this compiler was built from. Compilers of one digest share the entries of "--cache".
 
 Targets: {}.
 

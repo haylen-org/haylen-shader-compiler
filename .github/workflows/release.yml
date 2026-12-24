@@ -101,7 +101,7 @@ jobs:
             executable=build/haylen-shaderc.exe
             library=build/dxcompiler.dll
           fi
-          printed="$("$executable" --version | tr -d '\r')"
+          printed="$("$executable" --version | sed -n 1p | tr -d '\r')"
           if [ "$printed" != "haylen-shaderc ${{ steps.version.outputs.version }}" ]; then
             echo "The command prints \"$printed\" as its version."
             exit 1

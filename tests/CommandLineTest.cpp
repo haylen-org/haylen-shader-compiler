@@ -49,9 +49,15 @@ TEST_F(CommandLineTest, ShowsTheUsage) {
     EXPECT_NE(out.str().find("\"msl-ios-simulator\""), std::string::npos);
 }
 
-TEST_F(CommandLineTest, ShowsTheVersion) {
+TEST_F(CommandLineTest, ShowsTheVersionAndTheDigestOfTheSources) {
     EXPECT_EQ(run({"--version"}), CommandLine::kSuccess);
-    EXPECT_EQ(out.str(), std::string("haylen-shaderc ") + HAYLEN_SHADERC_VERSION + "\n");
+
+    const std::string expected = std::string("haylen-shaderc ") + HAYLEN_SHADERC_VERSION + "\nDigest of the sources: ";
+    const std::string shown = out.str();
+    ASSERT_TRUE(shown.starts_with(expected)) << shown;
+    const std::string digest = shown.substr(expected.size());
+    EXPECT_EQ(digest.size(), 65U) << shown;
+    EXPECT_EQ(digest.find_first_not_of("0123456789abcdef"), 64U) << shown;
 }
 
 TEST_F(CommandLineTest, WritesThePackage) {

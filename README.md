@@ -134,6 +134,8 @@ Or with a folder that keeps the compiled stages, so the next compilation compile
 build/haylen-shaderc rock.glsl --output rock.shader --cache build/shader-stages
 ```
 
+Machines can share that folder. A compiler reads only the entries of compilers that were built from the same sources, whatever the system, and `haylen-shaderc --version` shows the digest of those sources.
+
 ## Documentation
 
 - [The Haylen shader language](docs/language.md) explains every tag, how inputs, outputs, uniform blocks, textures and samplers work, requirements, variants, source maps, the stage cache, errors and the command line.

@@ -648,7 +648,7 @@ haylen-shaderc sprite.glsl --output sprite.shader --source-map
 
 ## The stage cache
 
-A source with many variants compiles thousands of stages, and most changes reach a few of them. The option `--cache` names a folder where the command keeps the slow steps of every distinct stage: what it declares, its SPIR-V without the code that changes no output, with its reflection, its translation for each target, its DXIL container and its Metal library. The next compilation takes from the folder every step whose inputs are the same, and runs the others. The folder keeps the whole package too, so a command whose files and options did not change only writes it again.
+A source with many variants compiles thousands of stages, and most changes reach a few of them. The option `--cache` names a folder where the command keeps the slow steps of every distinct stage: what it declares, its SPIR-V without the code that changes no output, with its reflection, its translation for each target, its DXIL container and its Metal library. The next compilation takes from the folder every step whose inputs are the same, and runs the others. The folder keeps the whole package too, so a command whose files and options did not change only writes it again. Without `--source-map` a package holds no lines, so the same goes for a change of comments and empty lines alone, besides in a file that names `__LINE__` or ends a line with a backslash.
 
 ```text
 haylen-shaderc rock.glsl --output rock.shader --cache build/shader-stages

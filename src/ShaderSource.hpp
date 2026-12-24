@@ -132,6 +132,9 @@ struct ShaderSource {
 
     // Every file that was read, its name with the number and the text of each line, which with the options of a compilation decides its package.
     std::string contents;
+
+    // The same without what decides nothing of a package that keeps no places: the numbers of the lines, the comments of the code and the lines that hold nothing else.
+    std::string code;
     std::vector<Stage> stages;
     std::vector<Program> programs;
     std::vector<Feature> features;

@@ -78,7 +78,7 @@ std::vector<std::uint8_t> Compiler::compilePackage(const Options& options) const
     return bytes;
 }
 
-// Everything that decides the bytes of a package: the files that were read, the name of the package, the targets, the features that stay out, the source map and the Metal toolchain.
+// Everything that decides the bytes of a package: the files that were read, whose lines and comments decide nothing without a source map, the name of the package, the targets, the features that stay out, the source map and the Metal toolchain.
 StageCache::Bytes Compiler::describe(const Options& options, const ShaderSource& source, std::string_view metal) {
     ByteWriter key;
     key.writeString(PathText::of(options.input.stem()));
@@ -93,7 +93,7 @@ StageCache::Bytes Compiler::describe(const Options& options, const ShaderSource&
     for (const std::string& feature : without) {
         key.writeString(feature);
     }
-    for (const std::string_view text : {metal, std::string_view(source.contents)}) {
+    for (const std::string_view text : {metal, std::string_view(options.sourceMap ? source.contents : source.code)}) {
         key.writeLong(text.size());
         key.writeBytes({reinterpret_cast<const std::uint8_t*>(text.data()), text.size()});
     }

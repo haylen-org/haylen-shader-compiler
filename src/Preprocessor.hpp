@@ -93,6 +93,7 @@ class Preprocessor {
     std::vector<Diagnostic> diagnostics;
 
     void addFile(const std::filesystem::path& path, const SourceFile& contents);
+    [[nodiscard]] static std::string describeCode(const SourceFile& contents, const std::string& whole);
     void parseFile(int file, const std::filesystem::path& path, const SourceFile& contents);
     [[nodiscard]] std::size_t openSection(int file, const SourceFile::Line& line, SectionKind kind);
     void includeFile(int file, const std::filesystem::path& from, const SourceFile::Line& line);

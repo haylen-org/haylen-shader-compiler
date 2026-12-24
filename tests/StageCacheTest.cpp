@@ -276,6 +276,35 @@ void main() {
     EXPECT_EQ(list(), entries);
 }
 
+// Every change compiles after the source it changes, and its package has to be the one that a compilation without a cache writes. A change that only moves the code finds the package of the source, and one that a line or a backslash gives a meaning compiles its own.
+TEST_F(StageCacheTest, TakesAWholePackageForCodeThatOnlyMoves) {
+    struct Case {
+        std::string_view name;
+        std::string body;
+        std::string changed;
+        bool sourceMap = false;
+        bool moves = true;
+    };
+    const std::vector<Case> cases = {
+        {"comments and empty lines", "    value = 1.0;\n", "\n    // A comment.\n    /* A block\n\n    of two lines. */\n    value = 1.0; // One.\n"}, {"commented code", "    value = 2.0;\n    value += 1.0;\n", "    value = 2.0;\n    // value += 1.0;\n", false, false}, {"a line in a block comment", "    value = 3.0; /*\n*/  value += 1.0;\n", "    value = 3.0; /*\n    value += 1.0;*/\n", false, false}, {"a numbered line", "    value = float(__LINE__);\n", "\n    value = float(__LINE__);\n", false, false}, {"an empty line after a backslash", "#define ADD value += 1.0; \\\n    value += 2.0;\n    ADD\n", "#define ADD value += 1.0; \\\n\n    value += 2.0;\n    ADD\n", false, false}, {"a source map", "    value = 5.0;\n", "\n    value = 5.0;\n", true, false},
+    };
+    for (const Case& change : cases) {
+        SCOPED_TRACE(change.name);
+        const Compiler::Options options{.targets = {Package::Target::Wgsl, Package::Target::MslMacos}, .sourceMap = change.sourceMap};
+        std::size_t before = 0;
+        for (const std::string& body : {change.body, change.changed}) {
+            const std::string text = "@cs main_cs\nlayout(local_size_x = 1) in;\nlayout(std430, binding = 0) buffer main_cs_values {\n    float value;\n};\nvoid main() {\n" + body + "}\n@end\n@program main main_cs\n";
+            const std::vector<std::uint8_t> expected = PackageWriter::write(compile(text, options), change.sourceMap ? PackageWriter::kFastLevel : PackageWriter::kStrongLevel);
+            before = std::filesystem::exists(cache) ? list().size() : 0;
+            Compiler::Options cached = options;
+            cached.input = folder.getPath() / "shader.glsl";
+            cached.cache = cache;
+            EXPECT_EQ(compiler.compilePackage(cached), expected);
+        }
+        EXPECT_EQ(list().size() == before, change.moves);
+    }
+}
+
 TEST_F(StageCacheTest, MakesTheEntriesOfDamagedFilesAgain) {
     const std::vector<std::uint8_t> first = compileWith(kSource, {});
     const auto entries = list();

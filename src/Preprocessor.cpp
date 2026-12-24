@@ -44,10 +44,12 @@ ShaderSource Preprocessor::run(const std::filesystem::path& input) {
         addFile(input, readGraph(input));
         // The shader of a graph holds no trace of its list, which the package keeps, so the list joins what decides the package.
         if (source.graphFeatures) {
-            source.contents += "features\n";
+            std::string list = "features\n";
             for (const std::string& feature : *source.graphFeatures) {
-                source.contents += std::format("feature {}\n", feature);
+                list += std::format("feature {}\n", feature);
             }
+            source.contents += list;
+            source.code += list;
         }
     } else {
         const std::optional<SourceFile> contents = SourceFile::read(input);
@@ -104,11 +106,33 @@ void Preprocessor::addFile(const std::filesystem::path& path, const SourceFile& 
     included.emplace_back();
     source.files.push_back(PathText::of(path.lexically_normal()));
     source.names.push_back(nameFile(path));
-    source.contents += std::format("{}\n{}\n", source.names.back(), contents.lines.size());
+    std::string whole;
     for (const SourceFile::Line& line : contents.lines) {
-        source.contents += std::format("{} {}\n", line.number, line.text);
+        whole += std::format("{} {}\n", line.number, line.text);
     }
+    const std::string code = describeCode(contents, whole);
+    source.contents += std::format("{}\n{}\n{}", source.names.back(), contents.lines.size(), whole);
+    source.code += std::format("{}\n{}\n{}", source.names.back(), code.size(), code);
     parseFile(file, path, contents);
+}
+
+// A file with "__LINE__", which the numbers of the lines give their value, or with a backslash that joins a line to the next one, which may be empty or a comment, keeps every line whole. A tag keeps its whole line, since a quoted value may hold the marks of a comment.
+std::string Preprocessor::describeCode(const SourceFile& contents, const std::string& whole) {
+    if (std::ranges::any_of(contents.lines, [](const SourceFile::Line& line) { return line.text.ends_with('\\') || line.text.find("__LINE__") != std::string::npos; })) {
+        return whole;
+    }
+
+    std::string code;
+    bool inComment = false;
+    for (const SourceFile::Line& line : contents.lines) {
+        std::string kept = CodeText::withoutComments(line.text, inComment);
+        if (line.codeColumn == 0) {
+            continue;
+        }
+        kept.erase(kept.find_last_not_of(" \t") + 1);
+        code += std::format("{}\n", line.tag.empty() ? kept : line.text);
+    }
+    return code;
 }
 
 void Preprocessor::parseFile(int file, const std::filesystem::path& path, const SourceFile& contents) {

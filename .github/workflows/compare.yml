@@ -1,0 +1,106 @@
+name: Compare the DXIL
+
+# Builds the command for Linux x64 and Windows x64 as the release does and compares the DXIL and the HLSL that both make of the same shaders of the engine, byte for byte.
+on:
+  push:
+    branches: ["compare-dxil"]
+
+jobs:
+  compile:
+    name: Compile on ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            os: ubuntu-22.04
+            container: quay.io/pypa/manylinux_2_28_x86_64
+            executable: build/haylen-shaderc
+          - platform: windows-x64
+            os: windows-latest
+            executable: build/haylen-shaderc.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    container: ${{ matrix.container }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Both systems read the same bytes of every source.
+      - name: Keep the line endings of the repository
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: haylen-org/haylen
+          ref: f55fd7ebfa
+          path: haylen
+          sparse-checkout: engine/shaders
+      - uses: actions/setup-python@v7
+        if: runner.os != 'Linux'
+        with:
+          python-version: "3.15"
+      - name: Use the Python of the container
+        if: runner.os == 'Linux'
+        run: echo "/opt/python/cp312-cp312/bin" >> "$GITHUB_PATH"
+      - name: Install Clang and patch
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: dnf install -y clang patch
+      - name: Install CMake and Ninja
+        run: |
+          python -m pip install cmake ninja
+          echo "CPM_SOURCE_CACHE=$GITHUB_WORKSPACE/.cache/cpm" >> "$GITHUB_ENV"
+      - name: Set up MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1.13.0
+        with:
+          arch: x64
+      - uses: actions/cache@v6
+        with:
+          path: .cache/cpm
+          key: cpm-${{ runner.os }}-${{ hashFiles('cmake/haylen-shaderc-dependencies.cmake', 'cmake/cpm.cmake', 'cmake/patches/**') }}
+      - name: Configure
+        run: |
+          options=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DHAYLEN_SHADERC_BUILD_TESTS=OFF)
+          case "${{ matrix.platform }}" in
+            linux-*) options+=(-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ "-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc" "-DCMAKE_SHARED_LINKER_FLAGS=-static-libstdc++ -static-libgcc") ;;
+            windows-*) options+=(-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded) ;;
+          esac
+          cmake -S . -B build "${options[@]}"
+      - name: Build
+        run: cmake --build build --target haylen-shaderc
+      - name: Compile the shaders
+        run: |
+          mkdir packages
+          "${{ matrix.executable }}" --version | tr -d '\r' | tee packages/version.txt
+          # A surface with two views needs DXIL beside its HLSL, so the second package holds both, and a difference that only it shows is one of the HLSL.
+          for shader in 2d/sprite 3d/culling3d 3d/pathtrace3d 3d/water3d 3d/terrain3d 3d/bend3d; do
+            for targets in "dxil" "dxil hlsl5"; do
+              start=$SECONDS
+              "${{ matrix.executable }}" "haylen/engine/shaders/$shader.glsl" --include haylen/engine/shaders/include $(printf -- '--target %s ' $targets) --output "packages/$(basename "$shader")-${targets// /-}.shader"
+              echo "$shader $targets $((SECONDS - start)) s"
+            done
+          done
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: packages-${{ matrix.platform }}
+          path: packages/*
+          retention-days: 5
+
+  compare:
+    name: Compare Linux with Windows
+    needs: compile
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v8
+      - name: Compare every package
+        run: |
+          cat packages-linux-x64/version.txt packages-windows-x64/version.txt
+          (cd packages-linux-x64 && sha256sum *.shader)
+          (cd packages-windows-x64 && sha256sum *.shader)
+          diff --recursive --brief packages-linux-x64 packages-windows-x64

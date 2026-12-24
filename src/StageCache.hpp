@@ -51,8 +51,8 @@ class StageCache {
     static constexpr std::uint64_t kHashOffset = 14695981039346656037ULL;
     static constexpr std::uint64_t kHashPrime = 1099511628211ULL;
 
-    // The size of an entry that a damaged file may claim at most.
-    static constexpr unsigned long long kMaxEntry = 1ULL << 30;
+    // How many times the bytes of its file an entry gets room for before it is read. A larger entry finds its room as its bytes come, so a damaged file never takes the memory that it claims.
+    static constexpr std::size_t kExpectedRatio = 16;
 
     struct Entry {
         std::filesystem::file_time_type used;

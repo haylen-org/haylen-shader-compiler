@@ -213,12 +213,30 @@ StageCache::Bytes StageCache::pack(const Bytes& plain) {
 
 std::optional<StageCache::Bytes> StageCache::unpack(const std::string& packed) {
     const unsigned long long size = ZSTD_getFrameContentSize(packed.data(), packed.size());
-    if (size == ZSTD_CONTENTSIZE_UNKNOWN || size == ZSTD_CONTENTSIZE_ERROR || size > kMaxEntry) {
+    if (size == ZSTD_CONTENTSIZE_UNKNOWN || size == ZSTD_CONTENTSIZE_ERROR) {
         return std::nullopt;
     }
-    Bytes plain(static_cast<std::size_t>(size));
-    const std::size_t read = ZSTD_decompress(plain.data(), plain.size(), packed.data(), packed.size());
-    if (ZSTD_isError(read) != 0 || read != plain.size()) {
+    const std::unique_ptr<ZSTD_DCtx, decltype(&ZSTD_freeDCtx)> context(ZSTD_createDCtx(), &ZSTD_freeDCtx);
+    if (!context) {
+        throw std::runtime_error("A cache entry cannot be read, since zstd has no memory for it.");
+    }
+
+    Bytes plain;
+    plain.reserve(static_cast<std::size_t>(std::min<unsigned long long>(size, packed.size() * kExpectedRatio)));
+    Bytes part(ZSTD_DStreamOutSize());
+    ZSTD_inBuffer input{.src = packed.data(), .size = packed.size(), .pos = 0};
+    std::size_t left = 1;
+    while (left != 0) {
+        ZSTD_outBuffer output{.dst = part.data(), .size = part.size(), .pos = 0};
+        const std::size_t before = input.pos;
+        left = ZSTD_decompressStream(context.get(), &output, &input);
+        // A file that ends early gives no more bytes while its frame still waits for them.
+        if (ZSTD_isError(left) != 0 || (left != 0 && input.pos == before && output.pos == 0)) {
+            return std::nullopt;
+        }
+        plain.insert(plain.end(), part.begin(), part.begin() + static_cast<std::ptrdiff_t>(output.pos));
+    }
+    if (input.pos != input.size) {
         return std::nullopt;
     }
     return plain;

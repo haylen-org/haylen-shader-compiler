@@ -40,19 +40,26 @@ class Measure:
         if run.returncode: sys.exit(f'The compiler ended with {run.returncode}:\n{(run.stdout + run.stderr)[:2000]}')
         return seconds, load, output.stat().st_size, hashlib.sha256(output.read_bytes()).hexdigest()[:12]
 
+    def tell(self, line):
+        """Every number goes to the log and to the summary of the job as soon as it is there, so a job that runs out of time still told what it measured."""
+        print(line, flush=True)
+        if path := os.environ.get('GITHUB_STEP_SUMMARY'):
+            with open(path, 'a') as summary: summary.write(line + '\n')
+
     def run(self):
         library = self.work / 'shaders/include' / self.library; text = library.read_text(); rows = []
         print('compiler', hashlib.sha256(self.compiler.read_bytes()).hexdigest()[:12], 'shader', self.shader, 'library', self.library, 'processors', os.cpu_count(), flush=True)
+        self.tell(f'\n{self.shader}\n\n| Source maps | Case | Seconds | Share of the empty cache | Load before | Bytes | SHA-256 |\n| --- | --- | --- | --- | --- | --- | --- |')
         for maps in self.maps:
             for case in ('empty cache', 'unchanged', 'comment'):
                 if case == 'comment': library.write_text('// A comment of the measure.\n' + text)
                 rows.append((maps, case, *self.compile(maps)))
-                print(time.strftime('%H:%M:%S', time.gmtime()), 'maps {} {}: {:.1f} s, load before {:.1f}, {} bytes, sha256 {}'.format(*rows[-1]), flush=True)
+                empty = next(row[2] for row in rows if row[0] == maps)
+                _, _, seconds, load, size, digest = rows[-1]
+                self.tell(f'| {maps} | {case} | {seconds:.1f} | {100 * seconds / empty:.1f}% | {load:.1f} | {size} | {digest} |')
             library.write_text(text)
         # With the maps on, the comment has to move the lines of the package, or the shader never reads the library and its times say nothing.
         if 'on' in self.maps and rows[4][-1] == rows[5][-1]: sys.exit(f'The shader {self.shader} does not read the library {self.library}.')
-        print('\n| Source maps | Case | Seconds | Package in MB |\n| --- | --- | --- | --- |')
-        for maps, case, seconds, _, size, _ in rows: print(f'| {maps} | {case} | {seconds:.1f} | {size / 1e6:.1f} |')
         if 'on' not in self.maps: print('Missing: the three cases with source maps.')
         print('END', flush=True)
 

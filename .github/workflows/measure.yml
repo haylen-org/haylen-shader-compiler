@@ -17,7 +17,7 @@ jobs:
           - compiler: Branch
             options: "--fast-compression"
     runs-on: macos-latest
-    timeout-minutes: 355
+    timeout-minutes: 358
     steps:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
@@ -46,5 +46,9 @@ jobs:
           cmake --build build --target haylen-shaderc
       - name: Tell the machine
         run: sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize && df -h .
-      - name: Measure the three cases without source maps
-        run: python3 -u tools/measure.py --maps-off ${{ matrix.options }} haylen build/haylen-shaderc "$RUNNER_TEMP/measure"
+      - name: Measure a small shader
+        run: python3 -u tools/measure.py --maps-off ${{ matrix.options }} haylen build/haylen-shaderc "$RUNNER_TEMP/small" 3d/volume3d.glsl
+      # The bound of the step lies under the one of the job, so the numbers reach the summary even when it runs out.
+      - name: Measure the whole mesh3d
+        timeout-minutes: 290
+        run: python3 -u tools/measure.py --maps-off ${{ matrix.options }} haylen build/haylen-shaderc "$RUNNER_TEMP/whole"

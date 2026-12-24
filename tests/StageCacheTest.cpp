@@ -253,12 +253,12 @@ void main() {
         Compiler::Options options;
     };
     const std::vector<Case> cases = {
-        {"@block tint\nconst vec4 tint = vec4(0.5);\n@end\n", {}}, {"@block tint\nconst vec4 tint = vec4(0.7);\n@end\n", {}}, {"@block tint\nconst vec4 tint = vec4(0.5);\n@end\n", {.without = {"bright"}}}, {"@block tint\nconst vec4 tint = vec4(0.5);\n@end\n", {.sourceMap = true}}, {"@block tint\nconst vec4 tint = vec4(0.5);\n@end\n", {.targets = {Package::Target::Wgsl}}},
+        {"@block tint\nconst vec4 tint = vec4(0.5);\n@end\n", {}}, {"@block tint\nconst vec4 tint = vec4(0.7);\n@end\n", {}}, {"@block tint\nconst vec4 tint = vec4(0.5);\n@end\n", {.without = {"bright"}}}, {"@block tint\nconst vec4 tint = vec4(0.5);\n@end\n", {.sourceMap = true}}, {"@block tint\nconst vec4 tint = vec4(0.5);\n@end\n", {.fastCompression = true}}, {"@block tint\nconst vec4 tint = vec4(0.5);\n@end\n", {.targets = {Package::Target::Wgsl}}},
     };
     std::vector<std::vector<std::uint8_t>> packages;
     for (const Case& change : cases) {
         write("tint.glsl", change.included);
-        packages.push_back(PackageWriter::write(compile(kIncluding, change.options), change.options.sourceMap ? PackageWriter::kFastLevel : PackageWriter::kStrongLevel));
+        packages.push_back(PackageWriter::write(compile(kIncluding, change.options), change.options.fastCompression ? PackageWriter::kFastLevel : PackageWriter::kStrongLevel));
         Compiler::Options options = change.options;
         options.input = folder.getPath() / "shader.glsl";
         options.cache = cache;
@@ -294,7 +294,7 @@ TEST_F(StageCacheTest, TakesAWholePackageForCodeThatOnlyMoves) {
         std::size_t before = 0;
         for (const std::string& body : {change.body, change.changed}) {
             const std::string text = "@cs main_cs\nlayout(local_size_x = 1) in;\nlayout(std430, binding = 0) buffer main_cs_values {\n    float value;\n};\nvoid main() {\n" + body + "}\n@end\n@program main main_cs\n";
-            const std::vector<std::uint8_t> expected = PackageWriter::write(compile(text, options), change.sourceMap ? PackageWriter::kFastLevel : PackageWriter::kStrongLevel);
+            const std::vector<std::uint8_t> expected = PackageWriter::write(compile(text, options));
             before = std::filesystem::exists(cache) ? list().size() : 0;
             Compiler::Options cached = options;
             cached.input = folder.getPath() / "shader.glsl";

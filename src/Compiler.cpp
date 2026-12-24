@@ -70,7 +70,7 @@ std::vector<std::uint8_t> Compiler::compilePackage(const Options& options) const
         }
     }
 
-    std::vector<std::uint8_t> bytes = PackageWriter::write(build(options, source, metal, cache), options.sourceMap ? PackageWriter::kFastLevel : PackageWriter::kStrongLevel);
+    std::vector<std::uint8_t> bytes = PackageWriter::write(build(options, source, metal, cache), options.fastCompression ? PackageWriter::kFastLevel : PackageWriter::kStrongLevel);
     if (!options.port) {
         cache.keepPackage(key, bytes);
     }
@@ -78,11 +78,12 @@ std::vector<std::uint8_t> Compiler::compilePackage(const Options& options) const
     return bytes;
 }
 
-// Everything that decides the bytes of a package: the files that were read, whose lines and comments decide nothing without a source map, the name of the package, the targets, the features that stay out, the source map and the Metal toolchain.
+// Everything that decides the bytes of a package: the files that were read, whose lines and comments decide nothing without a source map, the name of the package, the targets, the features that stay out, the source map, the level of the compression and the Metal toolchain.
 StageCache::Bytes Compiler::describe(const Options& options, const ShaderSource& source, std::string_view metal) {
     ByteWriter key;
     key.writeString(PathText::of(options.input.stem()));
     key.writeByte(options.sourceMap ? 1 : 0);
+    key.writeByte(options.fastCompression ? 1 : 0);
     const std::vector<Package::Target> targets = chooseTargets(options);
     key.writeCount(targets.size(), 1);
     for (const Package::Target target : targets) {

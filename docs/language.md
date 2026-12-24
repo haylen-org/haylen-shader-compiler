@@ -689,13 +689,15 @@ The language covers what the programs of a renderer read, so these parts of GLSL
 ## The command line
 
 ```text
-haylen-shaderc <input.glsl> --output <file.shader> [--cache <dir>] [--include <dir>]... [--target <name>]... [--metal-library <target>=<sdk>,<triple>]... [--port-from <target>] [--port-command <argument>]... [--source-map] [--without <feature>]...
+haylen-shaderc <input.glsl> --output <file.shader> [--cache <dir>] [--cache-size <GiB>] [--fast-compression] [--include <dir>]... [--target <name>]... [--metal-library <target>=<sdk>,<triple>]... [--port-from <target>] [--port-command <argument>]... [--source-map] [--without <feature>]...
 ```
 
 | Option | Meaning |
 | --- | --- |
 | `--output <file>` | The package to write. |
 | `--cache <dir>` | A folder that keeps each stage as it compiles, so the next compilations compile only the stages that a change reaches, as the section on the stage cache describes. |
+| `--cache-size <GiB>` | The size that the folder of `--cache` keeps at most, 5 without it. |
+| `--fast-compression` | Writes the package in less time and about a sixth larger, for a build of every day that does not ship. Without it, the command takes the time to write the smallest package. |
 | `--include <dir>` | A folder where `@include` looks for files after the folder of the file that includes them. Repeat it for more folders. |
 | `--target <name>` | Compiles for this target only. Repeat it for more targets. Without it, every target compiles. |
 | `--metal-library <target>=<sdk>,<triple>` | Compiles every source of a Metal target into a Metal library with the toolchain of Xcode, which `xcrun -sdk <sdk> metal -target <triple>` runs with every warning an error, such as `msl-macos=macosx,air64-apple-macos12.0`, `msl-ios=xros,air64-apple-xros1.0` for visionOS or `msl-ios-simulator=xrsimulator,air64-apple-xros1.0-simulator` for its simulator, and stores it next to the source in the package. Repeat it for more Metal targets. It needs the Metal toolchain of Xcode, which runs only on macOS. |

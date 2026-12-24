@@ -23,7 +23,7 @@ class PackageWriter {
         return target == Package::Target::Dxil ? 32 : 16;
     }
 
-    // The level of zstd of a package that ships, and the one of a package with source maps, which a build of every day writes: it takes a third of the time and its package is about a sixth larger.
+    // The level of zstd of a package that ships, and the one of a package that a build of every day writes: it takes a third of the time and its package is about a sixth larger.
     static constexpr int kStrongLevel = 19;
     static constexpr int kFastLevel = 9;
 

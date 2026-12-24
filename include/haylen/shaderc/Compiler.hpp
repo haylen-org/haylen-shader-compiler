@@ -41,7 +41,7 @@ class Compiler {
     // The bytes that the folder of a cache keeps at most, which holds the shaders of an app many times over.
     static constexpr std::uintmax_t kCacheSize = std::uintmax_t{5} << 30U;
 
-    // Without targets every target compiles. The features of `without` leave out every variant that takes one of them, and a feature that the source does not declare leaves out nothing. A source map gives the code of the targets that name lines the file and the line of the source of each instruction, so the captures of the GPU tools show the source. A cache names the folder where the compilation keeps each stage that it compiles and finds the stages that it does not have to compile again, which gives the same package and may be shared by any number of compilations at once, and the compilation leaves at most the bytes of `cacheSize` in that folder. Zero threads start one thread per processor.
+    // Without targets every target compiles. The features of `without` leave out every variant that takes one of them, and a feature that the source does not declare leaves out nothing. A source map gives the code of the targets that name lines the file and the line of the source of each instruction, so the captures of the GPU tools show the source. The fast compression writes the package at `PackageWriter::kFastLevel`. A cache names the folder where the compilation keeps each stage that it compiles and finds the stages that it does not have to compile again, which gives the same package and may be shared by any number of compilations at once, and the compilation leaves at most the bytes of `cacheSize` in that folder. Zero threads start one thread per processor.
     struct Options {
         std::filesystem::path input;
         std::vector<std::filesystem::path> includes;
@@ -52,6 +52,7 @@ class Compiler {
         std::optional<std::filesystem::path> cache;
         std::uintmax_t cacheSize = kCacheSize;
         bool sourceMap = false;
+        bool fastCompression = false;
         unsigned threads = 0;
     };
 

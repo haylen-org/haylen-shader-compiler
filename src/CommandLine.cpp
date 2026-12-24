@@ -62,6 +62,13 @@ CommandLine::Parsed CommandLine::parse(std::span<const std::string_view> argumen
             result.options.sourceMap = true;
             continue;
         }
+        if (argument == "--fast-compression") {
+            if (result.options.fastCompression) {
+                return {.error = "The option \"--fast-compression\" is given twice."};
+            }
+            result.options.fastCompression = true;
+            continue;
+        }
         if (!takesValue && argument.starts_with('-') && argument.size() > 1) {
             return {.error = std::format("The option \"{}\" does not exist.", argument)};
         }
@@ -187,6 +194,7 @@ Options:
   --target <name>               Compiles for this target. Repeat it for more targets. Without it, every target compiles.
   --cache <folder>              A folder that keeps each stage as it compiles, so the next compilations compile only the stages that a change reaches. Any number of compilations share it at once, and it lets go of the stages that no compilation used for the longest time.
   --cache-size <GiB>            The size in GiB that the folder of "--cache" keeps at most, 5 without it.
+  --fast-compression            Writes the package in less time and about a sixth larger, for a build of every day that does not ship.
   --metal-library <target>=<sdk>,<triple>
                                 Compiles every source of a Metal target into a Metal library with the toolchain of Xcode, for the SDK and the target triple given, such as "msl-macos=macosx,air64-apple-macos12.0". Repeat it for more targets.
   --port-command <argument>     An argument of the shader tool of a port, which runs once for every stage of the target that "--port-from" names, with the file of its code and the file to write after the arguments, and writes the target "port". Repeat it for every argument.

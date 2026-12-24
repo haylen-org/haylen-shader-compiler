@@ -1,2 +1,5 @@
-# The CMake modules, the pins and the patches of the dependencies check out with the line endings that the repository keeps on every system, so each patch applies byte for byte and every hash of these files, such as the key of a patched package and the keys of the caches of CI, is the same on every system.
+# Every text file checks out with the line endings that the repository keeps, on every system. The digest of the sources that each entry of the stage cache holds is then the same in every build of one version, so a compiler of one system takes the stages that another system made.
+* text=auto eol=lf
+
+# The CMake modules, the pins and the patches of the dependencies are text whatever they hold, so each patch applies byte for byte and every hash of these files, such as the key of a patched package and the keys of the caches of CI, is the same on every system.
 /cmake/** text eol=lf

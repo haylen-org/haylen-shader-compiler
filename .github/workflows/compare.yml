@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: haylen-org/haylen
-          ref: f55fd7ebfa
+          ref: f55fd7ebfa5a2352601bad8a49fe0201e718e4be
           path: haylen
           sparse-checkout: engine/shaders
       - uses: actions/setup-python@v7

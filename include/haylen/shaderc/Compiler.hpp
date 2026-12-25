@@ -56,6 +56,15 @@ class Compiler {
         unsigned threads = 0;
     };
 
+    // The package that `addBytecode` reads, with the cache, the compression and the threads that `Options` describes.
+    struct BytecodeOptions {
+        std::filesystem::path input;
+        std::optional<std::filesystem::path> cache;
+        std::uintmax_t cacheSize = kCacheSize;
+        bool fastCompression = false;
+        unsigned threads = 0;
+    };
+
     Compiler();
     ~Compiler();
     Compiler(const Compiler&) = delete;
@@ -66,6 +75,9 @@ class Compiler {
 
     // Returns the bytes that `PackageWriter` writes for the package of `compile`, which the cache keeps whole, so a compilation of the same files with the same options takes them from it. Throws what both throw.
     [[nodiscard]] std::vector<std::uint8_t> compilePackage(const Options& options) const;
+
+    // Returns the bytes of a package that was compiled before, whose every source of HLSL for shader model 5.0 gets the bytecode that the shader compiler of Windows makes from it, next to the HLSL. The cache keeps each bytecode and the whole package. Throws `std::runtime_error` on a system without that compiler, for a file that is no package of this version of the format, when the compiler refuses a source and when the cache cannot be written.
+    [[nodiscard]] std::vector<std::uint8_t> addBytecode(const BytecodeOptions& options) const;
 
   private:
     [[nodiscard]] static Package build(const Options& options, const ShaderSource& source, const MetalLibraryCompiler& metal, const StageCache& cache);

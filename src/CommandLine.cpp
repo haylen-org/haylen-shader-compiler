@@ -32,7 +32,9 @@ int CommandLine::run(std::span<const std::string_view> arguments, std::ostream& 
 
     try {
         const Compiler compiler;
-        PackageWriter::save(compiler.compilePackage(parsed.arguments->options), parsed.arguments->output);
+        const Compiler::Options& options = parsed.arguments->options;
+        const std::vector<std::uint8_t> package = parsed.arguments->hlslBytecode ? compiler.addBytecode({.input = options.input, .cache = options.cache, .cacheSize = options.cacheSize, .fastCompression = options.fastCompression, .threads = options.threads}) : compiler.compilePackage(options);
+        PackageWriter::save(package, parsed.arguments->output);
     } catch (const std::invalid_argument& error) {
         err << "haylen-shaderc: error: " << error.what() << "\nRun \"haylen-shaderc --help\" to see how to use it.\n";
         return kBadArguments;
@@ -53,9 +55,22 @@ CommandLine::Parsed CommandLine::parse(std::span<const std::string_view> argumen
     std::optional<std::filesystem::path> input;
     std::optional<std::filesystem::path> output;
     std::optional<std::uintmax_t> cacheSize;
+    // The first option that says how a source compiles, which a package that was compiled before does not take.
+    std::string_view sourceOption;
     for (std::size_t index = 0; index < arguments.size(); ++index) {
         const std::string_view argument = arguments[index];
         const bool takesValue = argument == "--output" || argument == "--include" || argument == "--target" || argument == "--metal-library" || argument == "--port-from" || argument == "--port-command" || argument == "--without" || argument == "--cache" || argument == "--cache-size";
+        const bool describesSource = argument == "--source-map" || (takesValue && argument != "--output" && !argument.starts_with("--cache"));
+        if (describesSource && sourceOption.empty()) {
+            sourceOption = argument;
+        }
+        if (argument == "--hlsl-bytecode") {
+            if (result.hlslBytecode) {
+                return {.error = "The option \"--hlsl-bytecode\" is given twice."};
+            }
+            result.hlslBytecode = true;
+            continue;
+        }
         if (argument == "--source-map") {
             if (result.options.sourceMap) {
                 return {.error = "The option \"--source-map\" is given twice."};
@@ -145,6 +160,9 @@ CommandLine::Parsed CommandLine::parse(std::span<const std::string_view> argumen
     if (cacheSize && !result.options.cache) {
         return {.error = "The option \"--cache-size\" needs the folder that \"--cache\" names."};
     }
+    if (result.hlslBytecode && !sourceOption.empty()) {
+        return {.error = std::format("The option \"--hlsl-bytecode\" takes a package that was compiled before, so give \"{}\" to the command that compiles its source.", sourceOption)};
+    }
     result.options.input = *input;
     result.output = *output;
     return {.arguments = std::move(result)};
@@ -186,8 +204,9 @@ std::string CommandLine::targetList() {
 
 std::string CommandLine::usage() {
     return std::format(R"(Usage: haylen-shaderc <input.glsl> --output <file.shader> [options]
+       haylen-shaderc <input.shader> --output <file.shader> --hlsl-bytecode [--cache <folder>] [--cache-size <GiB>] [--fast-compression]
 
-Compiles a source of the Haylen shader language into a Haylen shader package, with every variant that its "@variants" tags declare.
+Compiles a source of the Haylen shader language into a Haylen shader package, with every variant that its "@variants" tags declare, or adds the bytecode of its HLSL to a package.
 
 Options:
   --output <file>               The package to write.
@@ -196,6 +215,7 @@ Options:
   --cache <folder>              A folder that keeps each stage as it compiles, so the next compilations compile only the stages that a change reaches. Any number of compilations share it at once, and it lets go of the stages that no compilation used for the longest time.
   --cache-size <GiB>            The size in GiB that the folder of "--cache" keeps at most, 5 without it.
   --fast-compression            Writes the package in less time and about a sixth larger, for a build of every day that does not ship.
+  --hlsl-bytecode               Reads a package that was compiled before instead of a source and stores the bytecode of every source of the target "hlsl5" next to it, which the shader compiler of Windows makes, so Direct3D 11 compiles no HLSL. It runs only on Windows.
   --metal-library <target>=<sdk>,<triple>
                                 Compiles every source of a Metal target into a Metal library with the toolchain of Xcode, for the SDK and the target triple given, such as "msl-macos=macosx,air64-apple-macos12.0". Repeat it for more targets.
   --port-command <argument>     An argument of the shader tool of a port, which runs once for every stage of the target that "--port-from" names, with the file of its code and the file to write after the arguments, and writes the target "port". Repeat it for every argument.

@@ -648,19 +648,29 @@ haylen-shaderc sprite.glsl --output sprite.shader --source-map
 
 ## The stage cache
 
-A source with many variants compiles thousands of stages, and most changes reach a few of them. The option `--cache` names a folder where the command keeps the slow steps of every distinct stage: what it declares, its SPIR-V without the code that changes no output, with its reflection, its translation for each target, its DXIL container and its Metal library. The next compilation takes from the folder every step whose inputs are the same, and runs the others. The folder keeps the whole package too, so a command whose files and options did not change only writes it again. Without `--source-map` a package holds no lines, so the same goes for a change of comments and empty lines alone, besides in a file that names `__LINE__` or ends a line with a backslash.
+A source with many variants compiles thousands of stages, and most changes reach a few of them. The option `--cache` names a folder where the command keeps the slow steps of every distinct stage: what it declares, its SPIR-V without the code that changes no output, with its reflection, its translation for each target, its DXIL container, its Metal library and the bytecode of its HLSL. The next compilation takes from the folder every step whose inputs are the same, and runs the others. The folder keeps the whole package too, so a command whose files and options did not change only writes it again. Without `--source-map` a package holds no lines, so the same goes for a change of comments and empty lines alone, besides in a file that names `__LINE__` or ends a line with a backslash.
 
 ```text
 haylen-shaderc rock.glsl --output rock.shader --cache build/shader-stages
 ```
 
-- An entry is found by everything that decides it: the code that the step reads, the target with its bindings and options, the versions of the Metal compiler and of the SDK for a Metal library, and the digest of the sources of `haylen-shaderc` itself. No time of a file decides anything, so a file that is saved without a change, a comment or another folder compiles nothing again, and a compiler built from other sources never reads the entries of this one. The command `haylen-shaderc --version` shows that digest, so two machines that share a folder and find nothing in it compare that line first.
+- An entry is found by everything that decides it: the code that the step reads, the target with its bindings and options, the versions of the Metal compiler and of the SDK for a Metal library, the build of the shader compiler of Windows for the bytecode of HLSL, and the digest of the sources of `haylen-shaderc` itself. No time of a file decides anything, so a file that is saved without a change, a comment or another folder compiles nothing again, and a compiler built from other sources never reads the entries of this one. The command `haylen-shaderc --version` shows that digest, so two machines that share a folder and find nothing in it compare that line first.
 - An entry holds its inputs whole and the command compares them, so two stages never take the result of each other. A damaged file is made again.
 - The package is the same with the cache and without it: every code, the reflection, the programs and their hashes. Without `--source-map` it is the same byte for byte. With `--source-map`, two compilations differ in two places even without a cache. DXC writes some debug records of a DXIL container in an order that varies, while the program and its hash stay the same. The toolchain of Xcode records the names of its temporary files in each Metal library, while the Metal code that it compiles stays the same.
 - A stage is found by its code after the preprocessor, without the lines and the files that hold it, so a line that a change adds or moves compiles only the stages whose code it changes. With `--source-map` the command writes the lines into the translations after it takes them from the folder, and only the DXIL containers and the Metal libraries, which hold the lines inside, compile again for every stage whose code moved.
 - Any number of commands share a folder at once, such as the builds of several projects. The folder may be deleted at any time.
 - The option `--cache-size` takes the size in GiB that the folder keeps at most, a whole number that is 5 without it. A command that finds more there as it ends removes the entries that no command used for the longest time, until four fifths of that size are left. A command that finds the whole package in the folder uses the stages of the package too, so they stay as long as the package. Commands that share a folder take one size, since the smallest one decides what stays. A source with tens of thousands of variants needs a larger one: when its stages do not fit together, each command removes entries that the next one needs.
 - The shader tool of a port runs every time, since the command does not know what its results depend on.
+
+## The bytecode of HLSL
+
+A device of Direct3D 11 compiles the HLSL of a program with the shader compiler that Windows ships, `d3dcompiler_47.dll`, when it makes the program, which takes seconds for most stages of a large shader and more than a minute for a few. The option `--hlsl-bytecode` runs the same compiler ahead of time. It reads a package that was compiled before, makes the bytecode of shader model 5.0 of every source of the target `hlsl5` at the highest optimization and writes the package with the bytecode next to the HLSL:
+
+```bash
+haylen-shaderc rock.shader --output rock.shader --hlsl-bytecode --cache build/shader-stages
+```
+
+The step stands apart from the compilation of a source because it takes far longer than the rest and only a package that ships to Windows needs it, so a tool first leaves out the variants that an app never draws and then makes the bytecode of the ones it kept. Everything else of the package stays the same byte for byte, a package without HLSL stays as it is, and the stages compile in parallel on every processor of the machine. The shader compiler belongs to Windows, so the option fails on every other system with a sentence that says so.
 
 ## Errors
 
@@ -690,6 +700,7 @@ The language covers what the programs of a renderer read, so these parts of GLSL
 
 ```text
 haylen-shaderc <input.glsl> --output <file.shader> [--cache <dir>] [--cache-size <GiB>] [--fast-compression] [--include <dir>]... [--target <name>]... [--metal-library <target>=<sdk>,<triple>]... [--port-from <target>] [--port-command <argument>]... [--source-map] [--without <feature>]...
+haylen-shaderc <input.shader> --output <file.shader> --hlsl-bytecode [--cache <dir>] [--cache-size <GiB>] [--fast-compression]
 ```
 
 | Option | Meaning |
@@ -700,6 +711,7 @@ haylen-shaderc <input.glsl> --output <file.shader> [--cache <dir>] [--cache-size
 | `--fast-compression` | Writes the package in less time and about a sixth larger, for a build of every day that does not ship. Without it, the command takes the time to write the smallest package. |
 | `--include <dir>` | A folder where `@include` looks for files after the folder of the file that includes them. Repeat it for more folders. |
 | `--target <name>` | Compiles for this target only. Repeat it for more targets. Without it, every target compiles. |
+| `--hlsl-bytecode` | Reads a package that was compiled before instead of a source and stores the bytecode of every source of `hlsl5` next to it, as the section on the bytecode of HLSL describes. It runs only on Windows, and the options that say how a source compiles have no place beside it. |
 | `--metal-library <target>=<sdk>,<triple>` | Compiles every source of a Metal target into a Metal library with the toolchain of Xcode, which `xcrun -sdk <sdk> metal -target <triple>` runs with every warning an error, such as `msl-macos=macosx,air64-apple-macos12.0`, `msl-ios=xros,air64-apple-xros1.0` for visionOS or `msl-ios-simulator=xrsimulator,air64-apple-xros1.0-simulator` for its simulator, and stores it next to the source in the package. Repeat it for more Metal targets. It needs the Metal toolchain of Xcode, which runs only on macOS. |
 | `--port-command <argument>` | An argument of the shader tool of a port of Haylen. The compiler runs the tool once for every distinct code of the target that `--port-from` names, with the file of the code and the file to write after the arguments, and gives every program the target `port` with the code the tool wrote and the stages and bindings of the target it read. Repeat it for every argument of the tool. |
 | `--port-from <target>` | The target whose code the shader tool of the port reads, `spirv` when it is not given. |

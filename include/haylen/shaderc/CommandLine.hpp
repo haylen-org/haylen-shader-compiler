@@ -24,6 +24,8 @@ class CommandLine {
   private:
     struct Arguments {
         Compiler::Options options;
+        // Adds the bytecode of the HLSL to the input, a package that was compiled before, instead of compiling a source.
+        bool hlslBytecode = false;
         std::filesystem::path output;
     };
 

@@ -39,6 +39,7 @@ add_library(haylen-shaderc-library STATIC
   src/FrameLowering.cpp
   src/GlslTranslator.cpp
   src/GlslangLog.cpp
+  src/HlslBytecodeCompiler.cpp
   src/HlslTranslator.cpp
   src/JsonParser.cpp
   src/LayoutPool.cpp

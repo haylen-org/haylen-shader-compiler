@@ -128,6 +128,12 @@ Or without the variants that take some features, such as the features an app nev
 build/haylen-shaderc rock.glsl --output rock.shader --without skin --without morph
 ```
 
+On Windows, a package that was compiled before gets the bytecode of its HLSL, so Direct3D 11 compiles nothing when an app runs:
+
+```bash
+build/haylen-shaderc rock.shader --output rock.shader --hlsl-bytecode
+```
+
 Or with a folder that keeps the compiled stages, so the next compilation compiles only the stages that a change reaches:
 
 ```bash

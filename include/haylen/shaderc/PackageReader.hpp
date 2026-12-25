@@ -21,6 +21,9 @@ class PackageReader {
     [[nodiscard]] static Package read(std::span<const std::uint8_t> bytes);
     [[nodiscard]] static Package load(const std::filesystem::path& path);
 
+    // The bytes of the file of a package as they are. Throws `std::runtime_error` for a file that cannot be read.
+    [[nodiscard]] static std::vector<std::uint8_t> readFile(const std::filesystem::path& path);
+
     // Reads a reflection that `PackageWriter::describeLayout` writes.
     [[nodiscard]] static Package::Layout readLayout(ByteReader& index);
 
@@ -33,8 +36,7 @@ class PackageReader {
 
     [[nodiscard]] static std::vector<std::uint8_t> decompress(std::span<const std::uint8_t> bytes, std::size_t size, std::span<const std::uint8_t> dictionary);
     [[nodiscard]] static std::span<const std::uint8_t> readArea(std::span<const std::uint8_t> area, std::uint32_t offset, std::uint32_t size);
-    template <typename Entry>
-    [[nodiscard]] static std::vector<Entry> readTable(ByteReader& index, Entry (*readEntry)(ByteReader&));
+    template <typename Entry> [[nodiscard]] static std::vector<Entry> readTable(ByteReader& index, Entry (*readEntry)(ByteReader&));
     [[nodiscard]] static std::vector<std::shared_ptr<const Package::Layout>> readLayouts(ByteReader& index);
     [[nodiscard]] static std::vector<std::uint32_t> readNumbers(ByteReader& index);
     [[nodiscard]] static std::vector<Package::Attribute> readAttributes(ByteReader& index);

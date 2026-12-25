@@ -129,6 +129,10 @@ Package PackageReader::read(std::span<const std::uint8_t> bytes) {
 }
 
 Package PackageReader::load(const std::filesystem::path& path) {
+    return read(readFile(path));
+}
+
+std::vector<std::uint8_t> PackageReader::readFile(const std::filesystem::path& path) {
     std::ifstream stream(path, std::ios::binary);
     if (!stream) {
         throw std::runtime_error(std::format("The package \"{}\" cannot be read.", PathText::of(path)));
@@ -136,7 +140,7 @@ Package PackageReader::load(const std::filesystem::path& path) {
     const std::vector<char> text{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
     std::vector<std::uint8_t> bytes(text.size());
     std::ranges::transform(text, bytes.begin(), [](char character) { return static_cast<std::uint8_t>(character); });
-    return read(bytes);
+    return bytes;
 }
 
 // A program holds the code of the targets of the package that run it, in the order of the targets, and the code of a target holds a source for each stage of the program.
@@ -181,8 +185,7 @@ Package::Program PackageReader::readProgram(ByteReader& index, const std::vector
 }
 
 // A table is a count and its entries, each read by the function.
-template <typename Entry>
-std::vector<Entry> PackageReader::readTable(ByteReader& index, Entry (*readEntry)(ByteReader&)) {
+template <typename Entry> std::vector<Entry> PackageReader::readTable(ByteReader& index, Entry (*readEntry)(ByteReader&)) {
     std::vector<Entry> table;
     const std::uint32_t count = index.readWord();
     for (std::uint32_t entry = 0; entry < count; ++entry) {

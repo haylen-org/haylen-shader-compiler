@@ -16,6 +16,7 @@
 #include "ByteWriter.hpp"
 #include "CompileJob.hpp"
 #include "DxilCompiler.hpp"
+#include "HlslBytecodeCompiler.hpp"
 #include "MetalLibraryCompiler.hpp"
 #include "Names.hpp"
 #include "PathText.hpp"
@@ -35,6 +36,7 @@
 #include "VaryingPacker.hpp"
 #include "WgslTranslator.hpp"
 #include "haylen/shaderc/CompileError.hpp"
+#include "haylen/shaderc/PackageReader.hpp"
 #include "haylen/shaderc/PackageWriter.hpp"
 
 namespace haylen::shaderc {
@@ -74,6 +76,27 @@ std::vector<std::uint8_t> Compiler::compilePackage(const Options& options) const
     if (!options.port) {
         cache.keepPackage(key, bytes);
     }
+    cache.shrink(options.cacheSize);
+    return bytes;
+}
+
+std::vector<std::uint8_t> Compiler::addBytecode(const BytecodeOptions& options) const {
+    const HlslBytecodeCompiler bytecode;
+    const std::vector<std::uint8_t> input = PackageReader::readFile(options.input);
+    const StageCache cache(options.cache);
+    ByteWriter key;
+    key.writeString(bytecode.getIdentity());
+    key.writeByte(options.fastCompression ? 1 : 0);
+    key.writeBytes(input);
+    if (std::optional<StageCache::Bytes> kept = cache.findPackage(key.getBytes())) {
+        return std::move(*kept);
+    }
+
+    Package package = PackageReader::read(input);
+    ThreadPool pool(options.threads);
+    bytecode.compile(package, cache, pool);
+    std::vector<std::uint8_t> bytes = PackageWriter::write(package, options.fastCompression ? PackageWriter::kFastLevel : PackageWriter::kStrongLevel);
+    cache.keepPackage(key.getBytes(), bytes);
     cache.shrink(options.cacheSize);
     return bytes;
 }

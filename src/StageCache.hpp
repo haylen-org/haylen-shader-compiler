@@ -19,8 +19,8 @@ class StageCache {
   public:
     using Bytes = std::vector<std::uint8_t>;
 
-    // What an entry holds: the declarations of a stage, its SPIR-V with its reflection and the members it reads, its translation for a target, its DXIL, its Metal library, or the whole package of a source.
-    enum class Step : std::uint8_t { Declarations, Stage, Translation, Dxil, MetalLibrary, Package };
+    // What an entry holds: the declarations of a stage, its SPIR-V with its reflection and the members it reads, its translation for a target, its DXIL, its Metal library, the bytecode of its HLSL, or a whole package.
+    enum class Step : std::uint8_t { Declarations, Stage, Translation, Dxil, MetalLibrary, HlslBytecode, Package };
 
     // Without a folder the cache keeps nothing and every step runs. Throws `std::runtime_error` when the folder cannot be created.
     explicit StageCache(std::optional<std::filesystem::path> kept);

@@ -3,6 +3,7 @@ include(GoogleTest)
 add_executable(haylen-shaderc-tests
   CommandLineTest.cpp
   HaylenShadersTest.cpp
+  HlslBytecodeTest.cpp
   LanguageTest.cpp
   MaterialGraphTest.cpp
   PackageWriterTest.cpp

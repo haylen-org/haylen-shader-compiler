@@ -159,7 +159,7 @@ struct Package {
         friend bool operator==(const Property&, const Property&) = default;
     };
 
-    // The code of a stage for one target: the text of a shading language or the bytes of a SPIR-V module, and the Metal library that the toolchain of Xcode compiled from Metal code when the compilation asked for one.
+    // The code of a stage for one target: the text of a shading language or the bytes of a SPIR-V module, and what a compiler of a system made from that code when it was asked for: the Metal library of Metal code or the bytecode of HLSL.
     struct Source {
         Target target = Target::MslMacos;
         PackedCode code;

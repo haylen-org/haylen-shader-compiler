@@ -12,7 +12,7 @@
 
 namespace haylen::shaderc {
 
-// Writes programs as SPIR-V 1.0 modules for Vulkan 1.1: the modules of glslang with the bindings of the target, as the bytes of their words from the lowest to the highest. Uniform blocks bind in set 0 at their slots, and storage buffers, storage images, textures and samplers in set 1, the storage buffers 32, the storage images 40 and the samplers 64 after their slots, while the vertex inputs keep their locations.
+// Writes programs as SPIR-V 1.0 modules for Vulkan 1.1: the modules of glslang with the bindings of the target, as the bytes of their words from the lowest to the highest. Uniform blocks bind in set 0 at their slots, and storage buffers, storage images, tile inputs, textures and samplers in set 1, the storage buffers 32, the storage images 40, the tile inputs 48 and the samplers 64 after their slots, while the vertex inputs keep their locations.
 class SpirvTranslator {
   public:
     // Gives the code of a program the bindings of the target.

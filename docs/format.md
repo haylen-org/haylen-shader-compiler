@@ -2,7 +2,7 @@
 
 A Haylen shader package, a `.shader` file, holds everything a renderer needs to make the programs of one shader source on any graphics API: the features of its variants, the properties that describe its members and textures for the tools of materials, the code of every stage for every target, the reflection of every program for every target and the binding of every resource for every target. The command `haylen-shaderc` writes it from a source of [the Haylen shader language](language.md).
 
-The package is binary. A header comes first, then the index of the package, which a renderer reads once, and then the chunks of code, which a renderer decodes only when it makes a program whose code they hold. The index and every chunk are compressed with [zstd](https://facebook.github.io/zstd/) on their own, the chunks of a large target with a dictionary of its own, so a renderer reads the reflection of every program without decoding any code, and decodes the code of one program with the dictionary of its target without decoding the rest of the package. The index holds every distinct reflection, every distinct part of the reflections and every distinct interface of a target once, which the variants of a program and the targets share. The format version that this guide describes is 17. The same source and the same options always give the same bytes, so packages can be compared and cached by their contents.
+The package is binary. A header comes first, then the index of the package, which a renderer reads once, and then the chunks of code, which a renderer decodes only when it makes a program whose code they hold. The index and every chunk are compressed with [zstd](https://facebook.github.io/zstd/) on their own, the chunks of a large target with a dictionary of its own, so a renderer reads the reflection of every program without decoding any code, and decodes the code of one program with the dictionary of its target without decoding the rest of the package. The index holds every distinct reflection, every distinct part of the reflections and every distinct interface of a target once, which the variants of a program and the targets share. The format version that this guide describes is 18. The same source and the same options always give the same bytes, so packages can be compared and cached by their contents.
 
 ## Numbers and strings
 
@@ -42,6 +42,7 @@ The dictionaries follow the index and the chunks follow the dictionaries, one zs
 | `textureLists` | u32 count | The lists of textures. |
 | `samplerLists` | u32 count | The lists of samplers. |
 | `imageLists` | u32 count | The lists of storage images. |
+| `tileInputLists` | u32 count | The lists of tile inputs. |
 | `frameLists` | u32 count | The lists of stream frames. |
 | `pairLists` | u32 count | The lists of texture and sampler pairs. |
 | `layouts` | u32 count | The reflections of the programs for their targets, each distinct reflection once, in the order that the programs first use them. |
@@ -115,7 +116,7 @@ The code of a source is the text of the source of a shading language, in UTF-8, 
 | `program` | string | The name that `@program` gives the program in the source, which all its variants share. |
 | `key` | u64 | The features of the variant, one bit for each, as the list of features numbers them. A program without variants has the key 0. |
 | `kind` | u8 | 0 for a render program, whose stages are the vertex stage and the fragment stage, and 1 for a compute program, whose stage is the compute stage. |
-| `requirements` | u8 | The requirements of the stages of the variant, as [the language guide](language.md#requirements) describes, with the bit 1 for `subgroups` and the bit 2 for `multiview`. A device that lacks one refuses the program. |
+| `requirements` | u8 | The requirements of the stages of the variant, as [the language guide](language.md#requirements) describes, with the bit 1 for `subgroups`, the bit 2 for `multiview` and the bit 4 for `tileread`. A device that lacks one refuses the program. |
 | `codes` | u8 count | The code of the program for the targets of the index that run it, in the order of the index. A target runs a program when its devices run the kind of the program, which `glsl300es` does not for a compute program, and its language has every requirement of the program, as [the targets of the language guide](language.md#targets) list. The target `port` comes last and holds the code of a program when the target that the shader tool of the port read holds it. |
 
 The programs follow the source: every program of the source in the order it declares them, and within a program its variants in the order that its `@variants` tags and their groups give them.
@@ -143,6 +144,7 @@ The variants of a program differ in few parts of their reflections, so the index
 | `textureLists` | [Textures](#textures) | The textures of the stages, in the order of their slots. |
 | `samplerLists` | [Samplers](#samplers) | The samplers of the stages, in the order of their slots. |
 | `imageLists` | [Images](#images) | The storage images of a compute stage, in the order of their slots. |
+| `tileInputLists` | [Tile inputs](#tile-inputs) | The tile inputs of a fragment stage, in the order of their slots. |
 | `frameLists` | [Frames](#frames) | The stream frames of the stages, in the order of the slots of their textures. |
 | `pairLists` | [Pairs](#pairs) | The texture and sampler pairs that the stages sample with, in the order of the stages, then in the order of their texture slots and sampler slots. |
 
@@ -156,12 +158,13 @@ The variants of a program differ in few parts of their reflections, so the index
 | `textures` | u32 | The number of its list in `textureLists`. |
 | `samplers` | u32 | The number of its list in `samplerLists`. |
 | `images` | u32 | The number of its list in `imageLists`. |
+| `tileInputs` | u32 | The number of its list in `tileInputLists`. |
 | `frames` | u32 | The number of its list in `frameLists`. |
 | `pairs` | u32 | The number of its list in `pairLists`. |
 | `outputs` | u8 | The number of color outputs of the fragment stage, which is its highest output location plus one, and 0 for a compute program. |
 | `workgroupSize` | 3 u16 | The size of the workgroups of the compute stage along x, y and z, which a renderer dispatches the counts of workgroups with, and 0 for a render program. |
 
-A compute program has no attributes. Every declared uniform block, storage buffer, texture, sampler and storage image appears in the reflection, also when the stages never read it, so the layout of a program stays the same while its code changes and the variants of a program share it. A pair appears only when a stage samples with it.
+A compute program has no attributes. Every declared uniform block, storage buffer, texture, sampler, storage image and tile input appears in the reflection, also when the stages never read it, so the layout of a program stays the same while its code changes and the variants of a program share it. A pair appears only when a stage samples with it.
 
 ### Attributes
 
@@ -238,6 +241,18 @@ A renderer writes the bytes of a storage buffer by these offsets and binds a buf
 | `format` | u8 | 0 for `rgba32f`, 1 for `rgba16f`, 2 for `r32f`, 3 for `rgba8`, 4 for `rgba8_snorm`, 5 for `rgba32ui`, 6 for `rgba16ui`, 7 for `rgba8ui`, 8 for `r32ui`, 9 for `rgba32i`, 10 for `rgba16i`, 11 for `rgba8i` and 12 for `r32i`. |
 | `access` | u8 | 1 for `write`, an image that the stage only writes, and 2 for `read_write`, an image in the format `r32f`, `r32ui` or `r32i` that it reads and writes. |
 
+### Tile inputs
+
+A [tile input of the language guide](language.md#tile-inputs) belongs to the fragment stage.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `name` | string | The name of the tile input. |
+| `slot` | u8 | The binding of the tile input in the source, from 0 to 3. |
+| `attachment` | u8 | The color attachment of the pass that the stage reads, from 0 to 3. |
+| `sampleType` | u8 | 0 for `float`, 3 for `sint` and 4 for `uint`, the numbers of the sample types of textures. |
+| `multisampled` | u8 | 1 when the stage reads the samples of the attachment one by one, and 0 when the attachment has one sample. |
+
 ### Frames
 
 A stream frame of [the language guide](language.md#stream-frames) is also in the textures of the reflection at its slot, and every target reads it the way that its graphics API binds the images of a stream.
@@ -264,7 +279,7 @@ A stream frame of [the language guide](language.md#stream-frames) is also in the
 
 | Number | Target | Language |
 | --- | --- | --- |
-| 0 | `msl-macos` | Metal Shading Language 2.0 for macOS, or 2.1 for a stage that requires `subgroups` |
+| 0 | `msl-macos` | Metal Shading Language 2.0 for macOS, 2.1 for a stage that requires `subgroups` or 2.3 for a stage that requires `tileread` |
 | 1 | `msl-ios` | Metal Shading Language 2.0 for iOS, 2.1 for a stage that requires `multiview` or 2.3 for a stage that requires `subgroups` |
 | 2 | `msl-ios-simulator` | The same as `msl-ios` for the iOS simulator |
 | 3 | `hlsl5` | HLSL for shader model 5.0 |
@@ -288,6 +303,7 @@ An interface holds the entry points and the bindings of a program for one target
 | `textures` | u8 count | The binding of every texture, empty for the GLSL targets. |
 | `samplers` | u8 count | The binding of every sampler, empty for the GLSL targets. |
 | `images` | u8 count | The binding of every storage image. |
+| `tileInputs` | u8 count | The binding of every tile input, which only the Metal and SPIR-V targets have. |
 | `blockNames` | u8 count | The name of every uniform block for the GLSL targets, empty for the others. |
 
 ### Stages
@@ -302,14 +318,14 @@ An interface holds the entry points and the bindings of a program for one target
 
 Every binding is a `u8` slot, a `u8` set and a `u8` binding.
 
-For the Metal, HLSL, WGSL and SPIR-V targets, `blocks`, `storageBuffers`, `textures`, `samplers` and `images` give every slot of the reflection, in the order of the slots, the set and the binding of the resource in the source of the target, and for the GLSL targets `storageBuffers` and `images` give every storage buffer and storage image its slot as its binding:
+For the Metal, HLSL, WGSL and SPIR-V targets, `blocks`, `storageBuffers`, `textures`, `samplers`, `images` and `tileInputs` give every slot of the reflection, in the order of the slots, the set and the binding of the resource in the source of the target, and for the GLSL targets `storageBuffers` and `images` give every storage buffer and storage image its slot as its binding:
 
-| Target | `blocks` | `storageBuffers` | `textures` | `samplers` | `images` |
-| --- | --- | --- | --- | --- | --- |
-| Metal | The index of `[[buffer(n)]]`, counted from 0 in each stage in the order of the slots, where a block that both stages read takes in both the first index that neither stage gave yet. | The index of `[[buffer(n)]]`, counted on after the uniform blocks of the stage in the order of the slots. | The index of `[[texture(n)]]`, counted from 0 in each stage in the order of the slots. | The index of `[[sampler(n)]]`, counted from 0 in each stage in the order of the slots. | The index of `[[texture(n)]]`, counted on after the textures of the stage in the order of the slots. |
-| `hlsl5` and `dxil` | The number of the register `b`, counted from 0 in each stage in the order of the slots, where a block that both stages read takes in both the first number that neither stage gave yet. | For a buffer that the stage only reads, the number of the register `t` of a `ByteAddressBuffer`, which is 32 plus the slot, and for one that it writes, the number of the register `u` of an `RWByteAddressBuffer`, counted from 0 in each stage in the order of the slots. | The number of the register `t`, which is the slot. | The number of the register `s`, which is the slot. | The number of the register `u`, counted on after the storage buffers that the stage writes in the order of the slots. |
-| `wgsl` | The binding in `@group(0)`, which is the slot. | The binding in `@group(1)`, which is 32 plus the slot. | The binding in `@group(1)`, which is the slot. | The binding in `@group(1)`, which is 64 plus the slot. | The binding in `@group(1)`, which is 40 plus the slot. |
-| `spirv` | Set 0 and the slot. | Set 1 and 32 plus the slot. | Set 1 and the slot. | Set 1 and 64 plus the slot. | Set 1 and 40 plus the slot. |
+| Target | `blocks` | `storageBuffers` | `textures` | `samplers` | `images` | `tileInputs` |
+| --- | --- | --- | --- | --- | --- | --- |
+| Metal | The index of `[[buffer(n)]]`, counted from 0 in each stage in the order of the slots, where a block that both stages read takes in both the first index that neither stage gave yet. | The index of `[[buffer(n)]]`, counted on after the uniform blocks of the stage in the order of the slots. | The index of `[[texture(n)]]`, counted from 0 in each stage in the order of the slots. | The index of `[[sampler(n)]]`, counted from 0 in each stage in the order of the slots. | The index of `[[texture(n)]]`, counted on after the textures of the stage in the order of the slots. | The index of `[[color(n)]]`, which is the color attachment. |
+| `hlsl5` and `dxil` | The number of the register `b`, counted from 0 in each stage in the order of the slots, where a block that both stages read takes in both the first number that neither stage gave yet. | For a buffer that the stage only reads, the number of the register `t` of a `ByteAddressBuffer`, which is 32 plus the slot, and for one that it writes, the number of the register `u` of an `RWByteAddressBuffer`, counted from 0 in each stage in the order of the slots. | The number of the register `t`, which is the slot. | The number of the register `s`, which is the slot. | The number of the register `u`, counted on after the storage buffers that the stage writes in the order of the slots. | None. |
+| `wgsl` | The binding in `@group(0)`, which is the slot. | The binding in `@group(1)`, which is 32 plus the slot. | The binding in `@group(1)`, which is the slot. | The binding in `@group(1)`, which is 64 plus the slot. | The binding in `@group(1)`, which is 40 plus the slot. | None. |
+| `spirv` | Set 0 and the slot. | Set 1 and 32 plus the slot. | Set 1 and the slot. | Set 1 and 64 plus the slot. | Set 1 and 40 plus the slot. | Set 1 and 48 plus the slot. |
 
 The `access` of a storage buffer tells a device which binding of its graphics API takes it, a read-only storage buffer for `read` and a storage buffer that the stage writes for the others. The HLSL target numbers the registers `u` of a compute stage compactly, so a program that writes at most 8 storage buffers and storage images stays within the unordered access views of Direct3D 11.0. The Metal targets number textures and samplers compactly, since the oldest Apple GPUs that Metal runs on, the A8 and A10X, bind textures only from 0 to 30 and samplers only from 0 to 15. The Metal and HLSL targets give every binding the set 0 and WGSL the set of its group. The SPIR-V target gives every binding the `DescriptorSet` and `Binding` decorations of the variable in the module, so a Vulkan device builds the layout of descriptor set 0 from the uniform blocks and the layout of set 1 from the storage buffers, the storage images, the textures and the samplers. Every slot belongs to one stage, which the `stage` of the reflection names, so a device makes every binding visible to that stage alone, besides a uniform block, which a device makes visible to every stage of its `stages`. A Metal vertex stage that requires `multiview` also reads the first view and the count of views, two `uint` values, from `[[buffer(24)]]`, so a Metal device places its vertex buffers past that index.
 

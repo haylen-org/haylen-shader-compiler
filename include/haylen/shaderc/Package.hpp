@@ -29,8 +29,8 @@ struct Package {
     enum class Access { Read, Write, ReadWrite };
     // The formats of storage images that every graphics API with compute stages stores, by their names in GLSL.
     enum class ImageFormat { Rgba32f, Rgba16f, R32f, Rgba8, Rgba8Snorm, Rgba32ui, Rgba16ui, Rgba8ui, R32ui, Rgba32i, Rgba16i, Rgba8i, R32i };
-    // What a program needs of a device beyond what every device does: the subgroup functions of its fragment or compute stage, or the index of the view that its vertex stage draws in a pass of two views.
-    enum class Requirement { Subgroups, Multiview };
+    // What a program needs of a device beyond what every device does: the subgroup functions of its fragment or compute stage, the index of the view that its vertex stage draws in a pass of two views, or the colors that the attachments of the pass hold at the pixel that its fragment stage draws.
+    enum class Requirement { Subgroups, Multiview, TileRead };
 
     struct Attribute {
         int location = 0;
@@ -107,6 +107,17 @@ struct Package {
         friend bool operator==(const Image&, const Image&) = default;
     };
 
+    // A color attachment of the pass that a fragment stage reads at the pixel it draws, by the place of the attachment among the color outputs of the pass, whose sample type is `Float`, `Sint` or `Uint`, and whether the stage reads the attachment sample by sample.
+    struct TileInput {
+        std::string name;
+        int slot = 0;
+        int attachment = 0;
+        SampleType sampleType = SampleType::Float;
+        bool multisampled = false;
+
+        friend bool operator==(const TileInput&, const TileInput&) = default;
+    };
+
     // A stream frame that a stage samples, by the slot of its texture. The targets that read its planes apart, every target but "spirv" and "wgsl", bind the texture of its luma or of its single plane at that slot and give the slot of the texture of its chroma and of its conversion block in `planes`, while "spirv" binds a combined image sampler that the device makes with the conversion of the frame and "wgsl" an external texture.
     struct Frame {
         struct Planes {
@@ -175,7 +186,7 @@ struct Package {
         friend bool operator==(const Function&, const Function&) = default;
     };
 
-    // The reflection of a program for one target: its vertex inputs, uniform blocks, storage buffers, textures, samplers, storage images, stream frames, the pairs that it samples with, its color outputs and the size of its workgroups, which is 0 in every dimension for a render program. The targets whose devices read storage buffers compile the stages with `HAYLEN_STORAGE_BUFFERS` defined and the others without it, so the reflection of a program may differ between them.
+    // The reflection of a program for one target: its vertex inputs, uniform blocks, storage buffers, textures, samplers, storage images, tile inputs, stream frames, the pairs that it samples with, its color outputs and the size of its workgroups, which is 0 in every dimension for a render program. The targets whose devices read storage buffers compile the stages with `HAYLEN_STORAGE_BUFFERS` defined and the others without it, so the reflection of a program may differ between them.
     struct Layout {
         std::vector<Attribute> attributes;
         std::vector<Block> blocks;
@@ -183,6 +194,7 @@ struct Package {
         std::vector<Texture> textures;
         std::vector<Sampler> samplers;
         std::vector<Image> images;
+        std::vector<TileInput> tileInputs;
         std::vector<Frame> frames;
         std::vector<Pair> pairs;
         int outputs = 0;
@@ -191,7 +203,7 @@ struct Package {
         friend bool operator==(const Layout&, const Layout&) = default;
     };
 
-    // Where a target binds a uniform block, storage buffer, texture, sampler or storage image: the binding in its descriptor set, which only SPIR-V and WGSL tell apart.
+    // Where a target binds a uniform block, storage buffer, texture, sampler, storage image or tile input: the binding in its descriptor set, which only SPIR-V and WGSL tell apart.
     struct Binding {
         int set = 0;
         int binding = 0;
@@ -199,7 +211,7 @@ struct Package {
         friend bool operator==(const Binding&, const Binding&) = default;
     };
 
-    // A program for one target, with its reflection, which the codes of the variants and of the targets with the same one share, and the binding of every uniform block, storage buffer, texture, sampler and storage image slot. The GLSL targets bind their uniform blocks by the names of the blocks instead, which `blockNames` holds for each slot.
+    // A program for one target, with its reflection, which the codes of the variants and of the targets with the same one share, and the binding of every uniform block, storage buffer, texture, sampler, storage image and tile input slot. The GLSL targets bind their uniform blocks by the names of the blocks instead, which `blockNames` holds for each slot.
     struct Code {
         Target target = Target::MslMacos;
         std::shared_ptr<const Layout> layout = std::make_shared<const Layout>();
@@ -211,6 +223,7 @@ struct Package {
         std::map<int, Binding> textures;
         std::map<int, Binding> samplers;
         std::map<int, Binding> images;
+        std::map<int, Binding> tileInputs;
         std::map<int, std::string> blockNames;
 
         [[nodiscard]] Function& getFunction(Stage stage) noexcept;
@@ -221,7 +234,7 @@ struct Package {
             const bool sameLayout = first.layout == second.layout || *first.layout == *second.layout;
             const bool sameFunctions = first.vertex == second.vertex && first.fragment == second.fragment && first.compute == second.compute;
             const bool sameBuffers = first.blocks == second.blocks && first.storageBuffers == second.storageBuffers && first.blockNames == second.blockNames;
-            const bool sameViews = first.textures == second.textures && first.samplers == second.samplers && first.images == second.images;
+            const bool sameViews = first.textures == second.textures && first.samplers == second.samplers && first.images == second.images && first.tileInputs == second.tileInputs;
             return first.target == second.target && sameLayout && sameFunctions && sameBuffers && sameViews;
         }
     };
@@ -238,13 +251,14 @@ struct Package {
 
     // The first bytes of every package, and the version of the format, which grows with every change that an older reader cannot read.
     static constexpr std::array<char, 8> kMagic = {'h', 'a', 'y', 'l', 'e', 'n', 's', 'h'};
-    static constexpr std::uint32_t kVersion = 17;
+    static constexpr std::uint32_t kVersion = 18;
     static constexpr std::size_t kMaxFeatures = 64;
     static constexpr int kBlockSlots = 8;
     static constexpr int kStorageSlots = 8;
     static constexpr int kTextureSlots = 32;
     static constexpr int kSamplerSlots = 12;
     static constexpr int kImageSlots = 8;
+    static constexpr int kTileInputSlots = 4;
     static constexpr std::array<Target, 10> kTargets = {Target::MslMacos, Target::MslIos, Target::MslIosSimulator, Target::Hlsl5, Target::Dxil, Target::Glsl430, Target::Glsl300es, Target::Glsl310es, Target::Wgsl, Target::Spirv};
 
     // The define of the targets whose devices read storage buffers in both stages, every target but "glsl300es".
@@ -257,7 +271,7 @@ struct Package {
     static const std::array<std::string_view, 3> kSamplerTypeNames;
     static const std::array<std::string_view, 3> kAccessNames;
     static const std::array<std::string_view, 13> kImageFormatNames;
-    static const std::array<std::string_view, 2> kRequirementNames;
+    static const std::array<std::string_view, 3> kRequirementNames;
 
     std::string name;
     std::vector<Feature> features;
@@ -298,7 +312,7 @@ struct Package {
     // Whether the devices of the target run compute programs, every target but "glsl300es", whose OpenGL ES 3.0 and WebGL2 have no compute stage.
     [[nodiscard]] static bool runsCompute(Target target) noexcept;
 
-    // Whether the language of the target has what the requirement needs: the subgroup functions, which shader model 5.0 and the GLSL targets lack, since few OpenGL drivers have them and the translation for OpenGL keeps only some of them, or the view index of a pass of two views, which shader model 5.0 and WGSL lack. A device of a target that has it may still lack it, which the device tells.
+    // Whether the language of the target has what the requirement needs: the subgroup functions, which shader model 5.0 and the GLSL targets lack, since few OpenGL drivers have them and the translation for OpenGL keeps only some of them, the view index of a pass of two views, which shader model 5.0 and WGSL lack, or the colors of the pass, which only Metal and SPIR-V read. A device of a target that has it may still lack it, which the device tells.
     [[nodiscard]] static bool hasRequirement(Target target, Requirement requirement) noexcept;
 
     // Whether the target runs a program of the kind with the requirements, which it does when its devices run the kind and its language has every requirement.

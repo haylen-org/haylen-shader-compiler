@@ -49,6 +49,7 @@ Package::Layout Reflector::join(const std::vector<const Package::Layout*>& stage
         append(joined.textures, stage->textures);
         append(joined.samplers, stage->samplers);
         append(joined.images, stage->images);
+        append(joined.tileInputs, stage->tileInputs);
         append(joined.frames, stage->frames);
         append(joined.pairs, stage->pairs);
         joined.outputs = std::max(joined.outputs, stage->outputs);
@@ -61,6 +62,7 @@ Package::Layout Reflector::join(const std::vector<const Package::Layout*>& stage
     std::ranges::sort(joined.textures, {}, &Package::Texture::slot);
     std::ranges::sort(joined.samplers, {}, &Package::Sampler::slot);
     std::ranges::sort(joined.images, {}, &Package::Image::slot);
+    std::ranges::sort(joined.tileInputs, {}, &Package::TileInput::slot);
     std::ranges::sort(joined.frames, {}, &Package::Frame::texture);
     std::ranges::sort(joined.pairs, [](const Package::Pair& left, const Package::Pair& right) { return std::tuple(left.stage, left.texture, left.sampler) < std::tuple(right.stage, right.texture, right.sampler); });
     return joined;
@@ -149,6 +151,9 @@ void Reflector::reflectStage(Package::Layout& reflected, const std::vector<std::
 
     for (const Declarations::Image& image : declarations.images) {
         reflected.images.push_back({.name = image.name, .stage = stage.kind, .slot = image.binding, .type = *image.type, .format = *Package::imageFormatFromName(image.format), .access = *image.access});
+    }
+    for (const Declarations::TileInput& input : declarations.tileInputs) {
+        reflected.tileInputs.push_back({.name = input.name, .slot = input.binding, .attachment = input.attachment, .sampleType = *input.sampleType, .multisampled = input.multisampled});
     }
 }
 

@@ -89,6 +89,7 @@ class PackageWriter {
     [[nodiscard]] static std::vector<std::uint8_t> describeTextures(const std::vector<Package::Texture>& textures);
     [[nodiscard]] static std::vector<std::uint8_t> describeSamplers(const std::vector<Package::Sampler>& samplers);
     [[nodiscard]] static std::vector<std::uint8_t> describeImages(const std::vector<Package::Image>& images);
+    [[nodiscard]] static std::vector<std::uint8_t> describeTileInputs(const std::vector<Package::TileInput>& inputs);
     [[nodiscard]] static std::vector<std::uint8_t> describeFrames(const std::vector<Package::Frame>& frames);
     [[nodiscard]] static std::vector<std::uint8_t> describePairs(const std::vector<Package::Pair>& pairs);
     static void writeOutputs(ByteWriter& writer, const Package::Layout& reflected);

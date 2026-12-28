@@ -18,7 +18,7 @@ struct SPIRType;
 
 namespace haylen::shaderc {
 
-// Reflects the compiled stages of a program into the package: its vertex attributes, uniform blocks with their std140 layout, storage buffers with their std430 layout and the members of each that a stage uses, textures, samplers, storage images, the texture and sampler pairs that the stages sample with, its color outputs and the size of its workgroups.
+// Reflects the compiled stages of a program into the package: its vertex attributes, uniform blocks with their std140 layout, storage buffers with their std430 layout and the members of each that a stage uses, textures, samplers, storage images, tile inputs, the texture and sampler pairs that the stages sample with, its color outputs and the size of its workgroups.
 class Reflector {
   public:
     // The part of a layout that one form of a stage gives, with no member read: what the stage declares, and the pairs that its finished SPIR-V, the words of `trimmed`, samples with.

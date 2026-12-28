@@ -30,6 +30,7 @@ class DeclarationReader {
     [[nodiscard]] static Declarations::Member readMember(const glslang::TType& type, const ShaderSource::Location& location);
     static void readUniform(Declarations& declarations, const glslang::TType& type, const std::string& name, const ShaderSource::Location& location, const ShaderSource::Stage& stage, const ShaderSource& source, std::vector<Diagnostic>& diagnostics);
     static void readImage(Declarations& declarations, const glslang::TType& type, const std::string& name, const ShaderSource::Location& location);
+    static void readTileInput(Declarations& declarations, const glslang::TType& type, const std::string& name, const ShaderSource::Location& location);
     [[nodiscard]] static ShaderSource::Location toLocation(const glslang::TSourceLoc& place, const ShaderSource::Stage& stage);
     [[nodiscard]] static std::string typeName(const glslang::TType& type);
     [[nodiscard]] static std::string elementName(const glslang::TType& type);

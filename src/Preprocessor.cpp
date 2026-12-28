@@ -785,13 +785,16 @@ void Preprocessor::checkFrameReads(const ShaderSource::Stage& stage, const std::
 }
 
 void Preprocessor::checkTags(const ShaderSource::Stage& stage) {
-    // Metal and WebGPU run subgroup functions only in fragment and compute stages, and a pass of two views gives the view index only to the vertex stage, which hands it on to the fragment stage as an output.
+    // Metal and WebGPU run subgroup functions only in fragment and compute stages, and a pass of two views gives the view index only to the vertex stage, which hands it on to the fragment stage as an output, while only a fragment stage draws a pixel whose colors it reads.
     for (const ShaderSource::RequirementTag& tag : stage.requirementTags) {
         if (tag.requirement == Package::Requirement::Subgroups && stage.kind == Package::Stage::Vertex) {
             error(tag.location, std::format("The vertex stage \"{}\" requires \"subgroups\", but only fragment and compute stages run subgroup functions.", stage.name));
         }
         if (tag.requirement == Package::Requirement::Multiview && stage.kind != Package::Stage::Vertex) {
             error(tag.location, std::format("The {} stage \"{}\" requires \"multiview\", but only vertex stages read the view index. Read \"gl_ViewIndex\" in the vertex stage and hand it to the fragment stage as a \"flat\" output.", Package::stageName(stage.kind), stage.name));
+        }
+        if (tag.requirement == Package::Requirement::TileRead && stage.kind != Package::Stage::Fragment) {
+            error(tag.location, std::format("The {} stage \"{}\" requires \"tileread\", but only fragment stages read the colors of the pass.", Package::stageName(stage.kind), stage.name));
         }
     }
     for (std::size_t index = 0; index < stage.sampleTags.size(); ++index) {

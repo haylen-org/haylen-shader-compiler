@@ -116,7 +116,7 @@ StageCache::Bytes Translation::describe(const Stage& stage, const Package::Code&
     const std::vector<std::uint8_t> layout = PackageWriter::describeLayout(*view.layout);
     inputs.writeCount(layout.size(), 4);
     inputs.writeBytes(layout);
-    for (const std::map<int, Package::Binding>* bindings : {&view.blocks, &view.storageBuffers, &view.textures, &view.samplers, &view.images}) {
+    for (const std::map<int, Package::Binding>* bindings : {&view.blocks, &view.storageBuffers, &view.textures, &view.samplers, &view.images, &view.tileInputs}) {
         inputs.writeCount(bindings->size(), 4);
         for (const auto& [slot, binding] : *bindings) {
             inputs.writeWord(static_cast<std::uint32_t>(slot));
@@ -156,6 +156,9 @@ Package::Code Translation::view(const Package::Code& code, Package::Stage stage)
         if (image.stage == stage) {
             keep(code.images, image.slot, view.images);
         }
+    }
+    if (stage == Package::Stage::Fragment) {
+        view.tileInputs = code.tileInputs;
     }
     for (const Package::Frame& frame : code.layout->frames) {
         if (frame.stage == stage) {

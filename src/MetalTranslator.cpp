@@ -21,6 +21,9 @@ std::uint32_t MetalTranslator::chooseMinor(unsigned requirements, Package::Targe
     if ((requirements & Package::requirementBit(Package::Requirement::Multiview)) != 0 && !macos) {
         minor = std::max(minor, kMultiviewIosMinor);
     }
+    if ((requirements & Package::requirementBit(Package::Requirement::TileRead)) != 0 && macos) {
+        minor = std::max(minor, kTileReadMacosMinor);
+    }
     return minor;
 }
 
@@ -43,6 +46,10 @@ std::string MetalTranslator::translate(const Translation::Stage& stage, const Pa
             options.multiview_layered_rendering = true;
             options.ios_support_base_vertex_instance = true;
             options.view_mask_buffer_index = kViewMaskBuffer;
+        }
+        // A fragment stage takes the colors of the pass as inputs with the attribute "color", which Apple GPUs hand it from the memory of the tile.
+        if ((requirements & Package::requirementBit(Package::Requirement::TileRead)) != 0) {
+            options.use_framebuffer_fetch_subpasses = true;
         }
         options.set_msl_version(kVersionMajor, chooseMinor(requirements, view.target));
         compiler.set_msl_options(options);

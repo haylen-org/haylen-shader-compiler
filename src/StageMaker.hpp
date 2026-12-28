@@ -42,7 +42,13 @@ class StageMaker {
   private:
     static constexpr std::size_t kHeaderWords = 5;
     static constexpr std::uint32_t kImageTexelPointerOpcode = 60;
+    static constexpr std::uint32_t kLoadOpcode = 61;
     static constexpr std::uint32_t kArrayLengthOpcode = 68;
+    static constexpr std::uint32_t kDecorateOpcode = 71;
+    static constexpr std::uint32_t kImageReadOpcode = 98;
+    static constexpr std::uint32_t kBuiltInDecoration = 11;
+    static constexpr std::uint32_t kSampleIdBuiltIn = 18;
+    static constexpr std::uint32_t kSampleOperand = 0x40;
 
     const ShaderSource& source;
     StageText text;

@@ -206,6 +206,11 @@ void ProgramBuilder::linkLevel(Level& level, const CompileJob& job, std::vector<
     }
     level.interfaces = ProgramLinker::link(*job.program, linked, source, errors);
 
+    for (std::size_t place = 0; place < linked.size(); ++place) {
+        const StageForm& form = forms[level.forms[place]];
+        DeclarationChecker::checkTileReads(linked[place]->declarations, form.requirements, source.stages[form.stage], source, errors);
+    }
+
     // A level that the target "glsl300es" compiles holds no storage buffer.
     if (level.portable && errors.empty()) {
         for (std::size_t place = 0; place < linked.size(); ++place) {

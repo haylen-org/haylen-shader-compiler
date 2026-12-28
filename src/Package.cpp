@@ -13,7 +13,7 @@ const std::array<std::string_view, 5> Package::kSampleTypeNames = {"float", "unf
 const std::array<std::string_view, 3> Package::kSamplerTypeNames = {"filtering", "nonfiltering", "comparison"};
 const std::array<std::string_view, 3> Package::kAccessNames = {"read", "write", "read_write"};
 const std::array<std::string_view, 13> Package::kImageFormatNames = {"rgba32f", "rgba16f", "r32f", "rgba8", "rgba8_snorm", "rgba32ui", "rgba16ui", "rgba8ui", "r32ui", "rgba32i", "rgba16i", "rgba8i", "r32i"};
-const std::array<std::string_view, 2> Package::kRequirementNames = {"subgroups", "multiview"};
+const std::array<std::string_view, 3> Package::kRequirementNames = {"subgroups", "multiview", "tileread"};
 
 Package::Function& Package::Code::getFunction(Stage stage) noexcept {
     switch (stage) {
@@ -120,13 +120,15 @@ bool Package::runsCompute(Target target) noexcept {
 }
 
 bool Package::hasRequirement(Target target, Requirement requirement) noexcept {
-    if (target == Target::Hlsl5) {
-        return false;
+    switch (requirement) {
+    case Requirement::Subgroups:
+        return target != Target::Hlsl5 && !isGlsl(target);
+    case Requirement::Multiview:
+        return target != Target::Hlsl5 && target != Target::Wgsl;
+    case Requirement::TileRead:
+        break;
     }
-    if (requirement == Requirement::Subgroups) {
-        return !isGlsl(target);
-    }
-    return target != Target::Wgsl;
+    return target == Target::MslMacos || target == Target::MslIos || target == Target::MslIosSimulator || target == Target::Spirv;
 }
 
 bool Package::holdsItsTargets(const Program& program, std::span<const Target> targets) {

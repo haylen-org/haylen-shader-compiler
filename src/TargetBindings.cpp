@@ -26,6 +26,9 @@ void TargetBindings::assignCompact(Package::Code& code) {
     for (const Package::Image& image : layout.images) {
         code.images[image.slot] = {.binding = textures[static_cast<std::size_t>(image.stage)]++};
     }
+    for (const Package::TileInput& input : layout.tileInputs) {
+        code.tileInputs[input.slot] = {.binding = input.attachment};
+    }
     for (const Package::Sampler& sampler : layout.samplers) {
         code.samplers[sampler.slot] = {.binding = samplers[static_cast<std::size_t>(sampler.stage)]++};
     }
@@ -86,6 +89,9 @@ void TargetBindings::assignSets(Package::Code& code) {
     for (const Package::Image& image : layout.images) {
         code.images[image.slot] = {.set = kResourceSet, .binding = kImageOffset + image.slot};
     }
+    for (const Package::TileInput& input : layout.tileInputs) {
+        code.tileInputs[input.slot] = {.set = kResourceSet, .binding = kTileInputOffset + input.slot};
+    }
 }
 
 void TargetBindings::apply(spirv_cross::Compiler& compiler, const Package::Code& code) {
@@ -144,6 +150,9 @@ std::vector<std::uint32_t> TargetBindings::rebind(const std::vector<std::uint32_
     }
     for (const spirv_cross::Resource& resource : resources.storage_images) {
         add(resource, code.images);
+    }
+    for (const spirv_cross::Resource& resource : resources.subpass_inputs) {
+        add(resource, code.tileInputs);
     }
     return SpirvPatcher::rebind(words, bindings);
 }

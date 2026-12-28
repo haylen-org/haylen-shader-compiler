@@ -140,16 +140,27 @@ StageMaker::Made StageMaker::finish(const StageForm& form, const StageCode& code
     return made;
 }
 
-// Metal hands a stage no length of a buffer, so the length of the array without a size that ends a storage buffer is no part of the language, and WebGPU has no atomic functions on storage images, which SPIR-V reaches through a pointer to a texel. Each one is reported once.
+// Metal hands a stage no length of a buffer, so the length of the array without a size that ends a storage buffer is no part of the language, WebGPU has no atomic functions on storage images, which SPIR-V reaches through a pointer to a texel, and Metal hands a stage only its own sample of an attachment. Each one is reported once.
 void StageMaker::checkInstructions(const std::vector<std::uint32_t>& words, const ShaderSource::Stage& stage) const {
     bool length = false;
     bool atomic = false;
+    bool sample = false;
+    std::set<std::uint32_t> ownSamples;
     std::size_t position = kHeaderWords;
     while (position < words.size()) {
         const std::uint32_t count = words[position] >> 16;
         const std::uint32_t opcode = words[position] & 0xffffU;
         length = length || opcode == kArrayLengthOpcode;
         atomic = atomic || opcode == kImageTexelPointerOpcode;
+
+        // The ids of the built-in variable of the sample and of the values loaded from it, which the module gives before their uses. The language has no other read of the samples of an image than the one of a tile input.
+        if (opcode == kDecorateOpcode && count == 4 && words[position + 2] == kBuiltInDecoration && words[position + 3] == kSampleIdBuiltIn) {
+            ownSamples.insert(words[position + 1]);
+        } else if (opcode == kLoadOpcode && ownSamples.contains(words[position + 3])) {
+            ownSamples.insert(words[position + 2]);
+        } else if (opcode == kImageReadOpcode && count > 6 && (words[position + 5] & kSampleOperand) != 0) {
+            sample = sample || !ownSamples.contains(words[position + 6]);
+        }
         position += std::max<std::uint32_t>(count, 1);
     }
 
@@ -160,6 +171,9 @@ void StageMaker::checkInstructions(const std::vector<std::uint32_t>& words, cons
     }
     if (atomic) {
         diagnostics.push_back(source.diagnose(stage.location, std::format("The {} stage \"{}\" runs an atomic function on a storage image, which WebGPU has none of. Keep the values in a storage buffer and change them with the atomic functions of storage buffers.", kind, stage.name)));
+    }
+    if (sample) {
+        diagnostics.push_back(source.diagnose(stage.location, std::format("The {} stage \"{}\" reads a tile input at another sample than its own, which Metal cannot hand a stage. Read it with \"subpassLoad\" and \"gl_SampleID\" itself, such as \"subpassLoad(light, gl_SampleID)\".", kind, stage.name)));
     }
     if (!diagnostics.empty()) {
         throw CompileError(std::move(diagnostics));

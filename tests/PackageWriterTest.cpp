@@ -306,6 +306,36 @@ void main() {
     EXPECT_EQ(fill.targets[0].compute.profile, "cs_5_0");
 }
 
+TEST_F(PackageWriterTest, ReadsBackTheTileInputsOfAProgram) {
+    const Package written = compile(R"(@vs main_vs
+void main() {
+    gl_Position = vec4(0.0);
+}
+@end
+@fs main_fs
+@requires tileread
+layout(input_attachment_index=1, binding=3) uniform usubpassInput marks;
+layout(input_attachment_index=0, binding=2) uniform subpassInputMS light;
+out vec4 frag_color;
+void main() {
+    frag_color = subpassLoad(light, gl_SampleID) * float(subpassLoad(marks).r);
+}
+@end
+@program main main_vs main_fs
+)",
+                                    {.targets = {Package::Target::MslIos, Package::Target::Spirv}});
+    const Package read = PackageReader::read(PackageWriter::write(written));
+
+    const std::vector<Package::TileInput> expected = {{.name = "light", .slot = 2, .attachment = 0, .multisampled = true}, {.name = "marks", .slot = 3, .attachment = 1, .sampleType = Package::SampleType::Uint}};
+    ASSERT_EQ(read.programs[0].targets.size(), 2U);
+    const Package::Code& metal = read.programs[0].targets[0];
+    const Package::Code& spirv = read.programs[0].targets[1];
+    EXPECT_EQ(metal.layout->tileInputs, expected);
+    EXPECT_EQ(spirv.layout->tileInputs, expected);
+    EXPECT_EQ(metal.tileInputs, (std::map<int, Package::Binding>{{2, {.binding = 0}}, {3, {.binding = 1}}}));
+    EXPECT_EQ(spirv.tileInputs, (std::map<int, Package::Binding>{{2, {.set = 1, .binding = 50}}, {3, {.set = 1, .binding = 51}}}));
+}
+
 // A program keeps the requirements of its stages and the code of the targets that have them, the target "port" follows the target that the tool of the port reads, and a block keeps the stages that read it.
 TEST_F(PackageWriterTest, ReadsBackTheRequirementsOfProgramsAndTheStagesOfTheirBlocks) {
     const std::string source = std::string(kSource) + R"(@cs sum_cs

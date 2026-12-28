@@ -77,7 +77,7 @@ The language has these tags, and any other word that starts with `@` at the star
 | `@sample_type <texture> <type>` | Inside a section | Sets the sample type of a texture. |
 | `@sampler_type <sampler> <type>` | Inside a section | Sets the type of a sampler. |
 | `@property <name> <attribute>...` | Inside a section | Describes a member of a uniform block or a texture for the inspectors and editors of materials. |
-| `@requires <requirement> [feature=<feature>]` | Inside a section | Declares that the stage, or every stage that includes the block, needs `subgroups` or `multiview`, in every variant or only in the variants that take the feature. |
+| `@requires <requirement> [feature=<feature>]` | Inside a section | Declares that the stage, or every stage that includes the block, needs `subgroups`, `multiview` or `tileread`, in every variant or only in the variants that take the feature. |
 
 Stages and blocks are the sections of a file. Outside sections a file holds only tags, comments and empty lines, so code outside a section is an error, since it would never compile.
 
@@ -412,6 +412,7 @@ The tag `@requires` declares that a stage needs a capability that only some devi
 | --- | --- | --- |
 | `subgroups` | Fragment and compute stages | The subgroup functions of GLSL, such as `subgroupAdd`, `subgroupMax`, `subgroupBallot`, `subgroupBroadcastFirst`, `subgroupElect`, `subgroupAll` and `subgroupShuffle`, with `gl_SubgroupSize` and `gl_SubgroupInvocationID`. |
 | `multiview` | Vertex stages | The view index `gl_ViewIndex` of a pass that draws two views at once, such as the two eyes of a headset, which the vertex stage hands the fragment stage as a `flat` output when it needs it. |
+| `tileread` | Fragment stages | The colors that the attachments of the pass hold at the pixel that the stage draws, through [tile inputs](#tile-inputs). |
 
 ```glsl
 @cs sum_cs
@@ -459,6 +460,24 @@ void main() {
 The feature is one that `@feature` declares, in the file or in a file that it includes, and the requirements of a variant are those of its stages that apply to its features, which the package records with the variant.
 
 A variant holds the code of the targets whose language has its requirements, which the section on targets lists, and a source with a variant that no target that compiles has is an error that names the variant and what each target lacks. A requirement on a stage of another kind, or a name that is no requirement, is an error too. The functions of subgroups that a language lacks, such as the scans of the minimum and the maximum, which WGSL has no form of, fail with the error of the translator of that target.
+
+### Tile inputs
+
+A tile input is a color attachment of the pass that a fragment stage reads at the pixel it draws, before its own color blends over it. A GPU that draws in tiles hands the color over from the memory of the tile, so a stage that works on the image of its own pass, such as one that weighs the samples of a multisampled image before the hardware resolves them, needs neither a second pass nor a copy of the image. The stage declares a `subpassInput` and reads it with `subpassLoad`, or a `subpassInputMS` whose samples it reads one by one, with an `i` or a `u` in front for an attachment of integers:
+
+```glsl
+@fs weigh_fs
+@requires tileread
+layout(input_attachment_index=0, binding=0) uniform subpassInputMS light;
+out vec4 frag_color;
+void main() {
+    vec4 color = subpassLoad(light, gl_SampleID);
+    frag_color = vec4(color.rgb / (1.0 + max(color.r, max(color.g, color.b))), color.a);
+}
+@end
+```
+
+The `input_attachment_index` is the color attachment, from 0 to 3, the location of the output that writes it, and the binding, from 0 to 3, is the slot of the tile input. A stage reads its own sample alone, so the sample that `subpassLoad` takes is `gl_SampleID` itself and any other one is an error. Reading it makes the stage run once for each sample. A tile input in a stage without `@requires tileread` is an error, and so is one in a vertex or a compute stage.
 
 ## Properties
 
@@ -580,7 +599,7 @@ The compiler translates every program for every target, or for the targets that 
 
 | Target | Language | Uniform blocks | Storage buffers | Textures | Samplers | Storage images |
 | --- | --- | --- | --- | --- | --- | --- |
-| `msl-macos` | Metal Shading Language 2.0 for macOS, or 2.1 for a stage that requires `subgroups` | `[[buffer(n)]]`, with `n` counted from 0 in each stage in the order of the slots, where a block that both stages read takes in both the first `n` that neither stage gave yet | `[[buffer(n)]]`, with `n` counted on after the uniform blocks of the stage in the order of the slots | `[[texture(n)]]`, with `n` counted from 0 in each stage in the order of the slots | `[[sampler(n)]]`, with `n` counted from 0 in each stage in the order of the slots | `[[texture(n)]]`, with `n` counted on after the textures of the stage in the order of the slots |
+| `msl-macos` | Metal Shading Language 2.0 for macOS, 2.1 for a stage that requires `subgroups` or 2.3 for a stage that requires `tileread` | `[[buffer(n)]]`, with `n` counted from 0 in each stage in the order of the slots, where a block that both stages read takes in both the first `n` that neither stage gave yet | `[[buffer(n)]]`, with `n` counted on after the uniform blocks of the stage in the order of the slots | `[[texture(n)]]`, with `n` counted from 0 in each stage in the order of the slots | `[[sampler(n)]]`, with `n` counted from 0 in each stage in the order of the slots | `[[texture(n)]]`, with `n` counted on after the textures of the stage in the order of the slots |
 | `msl-ios` | Metal Shading Language 2.0 for iOS, 2.1 for a stage that requires `multiview` or 2.3 for a stage that requires `subgroups` | The same as `msl-macos` | The same as `msl-macos` | The same as `msl-macos` | The same as `msl-macos` | The same as `msl-macos` |
 | `msl-ios-simulator` | The same as `msl-ios` for the iOS simulator | The same as `msl-macos` | The same as `msl-macos` | The same as `msl-macos` | The same as `msl-macos` | The same as `msl-macos` |
 | `hlsl5` | HLSL for shader model 5.0 | `register(bn)`, with `n` counted from 0 in each stage in the order of the slots, where a block that both stages read takes in both the first `n` that neither stage gave yet | A `ByteAddressBuffer` at `register(t(32 + slot))` for a buffer that the stage only reads, and an `RWByteAddressBuffer` at `register(un)` for one that it writes, with `n` counted from 0 in each stage in the order of the slots | `register(tslot)` | `register(sslot)` | `register(un)`, with `n` counted on after the storage buffers that the stage writes in the order of the slots |
@@ -627,14 +646,14 @@ Every target writes a compute stage as the compute function of its language with
 
 The language of each target has the requirements of the programs this way:
 
-| Target | `subgroups` | `multiview` |
-| --- | --- | --- |
-| `msl-macos`, `msl-ios` and `msl-ios-simulator` | The functions of SIMD groups | Every instance drawn once for each view, with the first view and the count of views in the view mask buffer at `[[buffer(24)]]` and the view in the layer of the attachments |
-| `hlsl5` | None, since shader model 5.0 has no wave functions | None |
-| `dxil` | The wave functions of shader model 6.0 | `SV_ViewID` of shader model 6.1, with every instance drawn once for each view of the view instancing of Direct3D 12 |
-| `glsl430`, `glsl300es` and `glsl310es` | None, since few OpenGL drivers have the subgroup extension and the translation for OpenGL keeps only some of its functions | `GL_OVR_multiview2` with `num_views = 2` |
-| `wgsl` | `enable subgroups`, which a WebGPU device with the feature `subgroups` runs, with the functions allowed in control flow that differs between invocations, as GLSL allows them | None |
-| `spirv` | The subgroup operations of SPIR-V 1.3 | The capability `MultiView` |
+| Target | `subgroups` | `multiview` | `tileread` |
+| --- | --- | --- | --- |
+| `msl-macos`, `msl-ios` and `msl-ios-simulator` | The functions of SIMD groups | Every instance drawn once for each view, with the first view and the count of views in the view mask buffer at `[[buffer(24)]]` and the view in the layer of the attachments | An input with `[[color(n)]]`, where `n` is the color attachment, which the GPUs of Apple have |
+| `hlsl5` | None, since shader model 5.0 has no wave functions | None | None |
+| `dxil` | The wave functions of shader model 6.0 | `SV_ViewID` of shader model 6.1, with every instance drawn once for each view of the view instancing of Direct3D 12 | None |
+| `glsl430`, `glsl300es` and `glsl310es` | None, since few OpenGL drivers have the subgroup extension and the translation for OpenGL keeps only some of its functions | `GL_OVR_multiview2` with `num_views = 2` | None |
+| `wgsl` | `enable subgroups`, which a WebGPU device with the feature `subgroups` runs, with the functions allowed in control flow that differs between invocations, as GLSL allows them | None | None |
+| `spirv` | The subgroup operations of SPIR-V 1.3 | The capability `MultiView` | An input attachment at `layout(set=1, binding=48 + slot)`, with the color attachment as its `InputAttachmentIndex` |
 
 A vertex stage of a program that draws points writes their size to `gl_PointSize`, which Metal, Vulkan and OpenGL read. The HLSL and WGSL targets leave it out, since Direct3D and WebGPU draw every point one pixel wide.
 
@@ -691,7 +710,7 @@ The language covers what the programs of a renderer read, so these parts of GLSL
 
 - Storage buffers that a vertex or a fragment stage writes, the length of the array of a storage buffer, members that are structures and descriptor sets on storage buffers, push constants, storage images outside compute stages, `readonly` storage images, storage images without a format and the atomic functions of storage images.
 - Combined samplers such as `sampler2D` in a declaration, since textures and samplers are separate objects that the stage combines where it samples.
-- Arrays of textures, samplers or storage images, arrays of multisampled textures, 1D textures and storage images of other types than `image2D`, `image2DArray` and `image3D`.
+- Arrays of textures, samplers, storage images or tile inputs, arrays of multisampled textures, 1D textures and storage images of other types than `image2D`, `image2DArray` and `image3D`.
 - Descriptor sets, since bindings alone place every resource.
 - Input and output blocks.
 - Uniform block members of other types than the ones above, such as `mat3`, `uint` or structures.

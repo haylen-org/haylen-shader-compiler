@@ -11,6 +11,7 @@ const std::array<std::string_view, 9> DeclarationChecker::kMemberTypes = {"float
 const std::array<std::string_view, 13> DeclarationChecker::kStorageMemberTypes = {"float", "vec2", "vec3", "vec4", "int", "ivec2", "ivec3", "ivec4", "uint", "uvec2", "uvec3", "uvec4", "mat4"};
 const std::array<std::string_view, 6> DeclarationChecker::kTextureTypes = {"texture2D", "texture2DArray", "texture3D", "textureCube", "textureCubeArray", "texture2DMS"};
 const std::array<std::string_view, 3> DeclarationChecker::kImageTypes = {"image2D", "image2DArray", "image3D"};
+const std::array<std::string_view, 2> DeclarationChecker::kTileInputTypes = {"subpassInput", "subpassInputMS"};
 const std::array<std::string_view, 3> DeclarationChecker::kReadWriteFormats = {"r32f", "r32ui", "r32i"};
 
 void DeclarationChecker::check(const std::vector<const Declarations*>& stages, const ShaderSource::Program& program, const ShaderSource& source, std::vector<Diagnostic>& diagnostics) {
@@ -26,6 +27,7 @@ void DeclarationChecker::check(const std::vector<const Declarations*>& stages, c
     checkUnique("texture", slots.textures, source, diagnostics);
     checkUnique("sampler", slots.samplers, source, diagnostics);
     checkUnique("storage image", slots.images, source, diagnostics);
+    checkUnique("tile input", slots.tileInputs, source, diagnostics);
 }
 
 void DeclarationChecker::checkColorOutputs(const Declarations& fragment, const ShaderSource::Program& program, const ShaderSource& source, std::vector<Diagnostic>& diagnostics) {
@@ -75,6 +77,16 @@ void DeclarationChecker::checkStage(const Declarations& declarations, const Shad
         }
         checkImage(image, stage, source, diagnostics);
     }
+    for (const Declarations::TileInput& input : declarations.tileInputs) {
+        if (stage.kind != Package::Stage::Fragment) {
+            diagnostics.push_back(source.diagnose(input.location, std::format("The {} stage \"{}\" declares the tile input \"{}\", but only fragment stages read the colors of the pass.", Package::stageName(stage.kind), stage.name, input.name)));
+            continue;
+        }
+        if (checkBinding("tile input", input.name, input.binding, Package::kTileInputSlots, input.location, source, diagnostics)) {
+            slots.tileInputs.push_back({.slot = input.binding, .name = input.name, .location = input.location});
+        }
+        checkTileInput(input, source, diagnostics);
+    }
     checkWorkgroup(declarations, stage, source, diagnostics);
     checkTags(declarations, stage, source, diagnostics);
 }
@@ -116,6 +128,25 @@ void DeclarationChecker::checkImage(const Declarations::Image& image, const Shad
     }
     if (image.access == Package::Access::ReadWrite && std::ranges::find(kReadWriteFormats, image.format) == kReadWriteFormats.end()) {
         diagnostics.push_back(source.diagnose(image.location, std::format("The storage image \"{}\" is read and written, which every graphics API allows only in the formats {}, not \"{}\". Declare it as \"writeonly\", or give it one of those formats.", image.name, Names::quoted(kReadWriteFormats, "or"), image.format)));
+    }
+}
+
+// A pass has at most as many color attachments as a program writes colors.
+void DeclarationChecker::checkTileInput(const Declarations::TileInput& input, const ShaderSource& source, std::vector<Diagnostic>& diagnostics) {
+    if (!input.sampleType) {
+        diagnostics.push_back(source.diagnose(input.location, std::format("The tile input \"{}\" is a \"{}\", but tile inputs are {}, with \"i\" or \"u\" in front for integers.", input.name, input.glslType, Names::quoted(kTileInputTypes, "or"))));
+    }
+    if (input.attachment >= kMaxColorOutputs) {
+        diagnostics.push_back(source.diagnose(input.location, std::format("The tile input \"{}\" reads the color attachment {}, but a pass has the color attachments 0 to {}.", input.name, input.attachment, kMaxColorOutputs - 1)));
+    }
+}
+
+void DeclarationChecker::checkTileReads(const Declarations& declarations, unsigned requirements, const ShaderSource::Stage& stage, const ShaderSource& source, std::vector<Diagnostic>& diagnostics) {
+    if ((requirements & Package::requirementBit(Package::Requirement::TileRead)) != 0) {
+        return;
+    }
+    for (const Declarations::TileInput& input : declarations.tileInputs) {
+        diagnostics.push_back(source.diagnose(input.location, std::format("The {} stage \"{}\" reads the tile input \"{}\", which only some devices have. Add \"@requires tileread\" to the stage, with the feature of the variants that read it when the others do not.", Package::stageName(stage.kind), stage.name, input.name)));
     }
 }
 

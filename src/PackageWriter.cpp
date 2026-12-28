@@ -87,6 +87,7 @@ class PackageWriter::LayoutTables {
         row.writeCount(textureLists.place(describeTextures(layout.textures)), 4);
         row.writeCount(samplerLists.place(describeSamplers(layout.samplers)), 4);
         row.writeCount(imageLists.place(describeImages(layout.images)), 4);
+        row.writeCount(tileInputLists.place(describeTileInputs(layout.tileInputs)), 4);
         row.writeCount(frameLists.place(describeFrames(layout.frames)), 4);
         row.writeCount(pairLists.place(describePairs(layout.pairs)), 4);
         writeOutputs(row, layout);
@@ -95,7 +96,7 @@ class PackageWriter::LayoutTables {
 
     // The parts come before what names them, so a reader checks every number as it reads it.
     void write(ByteWriter& index) const {
-        for (const Table* table : {&blocks, &storageBuffers, &attributeLists, &blockLists, &storageLists, &textureLists, &samplerLists, &imageLists, &frameLists, &pairLists, &layouts}) {
+        for (const Table* table : {&blocks, &storageBuffers, &attributeLists, &blockLists, &storageLists, &textureLists, &samplerLists, &imageLists, &tileInputLists, &frameLists, &pairLists, &layouts}) {
             table->write(index);
         }
     }
@@ -109,6 +110,7 @@ class PackageWriter::LayoutTables {
     Table textureLists;
     Table samplerLists;
     Table imageLists;
+    Table tileInputLists;
     Table frameLists;
     Table pairLists;
     Table layouts;
@@ -416,6 +418,7 @@ std::vector<std::uint8_t> PackageWriter::describeLayout(const Package::Layout& r
     layout.writeBytes(describeTextures(reflected.textures));
     layout.writeBytes(describeSamplers(reflected.samplers));
     layout.writeBytes(describeImages(reflected.images));
+    layout.writeBytes(describeTileInputs(reflected.tileInputs));
     layout.writeBytes(describeFrames(reflected.frames));
     layout.writeBytes(describePairs(reflected.pairs));
     writeOutputs(layout, reflected);
@@ -494,6 +497,19 @@ std::vector<std::uint8_t> PackageWriter::describeImages(const std::vector<Packag
     return std::move(list.getBytes());
 }
 
+std::vector<std::uint8_t> PackageWriter::describeTileInputs(const std::vector<Package::TileInput>& inputs) {
+    ByteWriter list;
+    list.writeCount(inputs.size(), 1);
+    for (const Package::TileInput& input : inputs) {
+        list.writeString(input.name);
+        list.writeCount(static_cast<std::size_t>(input.slot), 1);
+        list.writeCount(static_cast<std::size_t>(input.attachment), 1);
+        list.writeByte(static_cast<std::uint8_t>(input.sampleType));
+        list.writeByte(input.multisampled ? 1 : 0);
+    }
+    return std::move(list.getBytes());
+}
+
 std::vector<std::uint8_t> PackageWriter::describeFrames(const std::vector<Package::Frame>& frames) {
     ByteWriter list;
     list.writeCount(frames.size(), 1);
@@ -556,6 +572,7 @@ std::vector<std::uint8_t> PackageWriter::describeInterface(const Package::Code& 
     writeBindings(interface, code.textures);
     writeBindings(interface, code.samplers);
     writeBindings(interface, code.images);
+    writeBindings(interface, code.tileInputs);
     interface.writeCount(code.blockNames.size(), 1);
     for (const auto& [slot, name] : code.blockNames) {
         interface.writeCount(static_cast<std::size_t>(slot), 1);

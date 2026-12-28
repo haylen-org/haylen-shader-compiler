@@ -45,6 +45,15 @@ void DeclarationCodec::write(ByteWriter& writer, const Declarations& declaration
         writeOptional(writer, image.access);
         writer.writeWord(static_cast<std::uint32_t>(image.binding));
     }
+    writer.writeCount(declarations.tileInputs.size(), 4);
+    for (const Declarations::TileInput& input : declarations.tileInputs) {
+        writer.writeString(input.name);
+        writer.writeString(input.glslType);
+        writeOptional(writer, input.sampleType);
+        writer.writeWord(static_cast<std::uint32_t>(input.attachment));
+        writer.writeByte(input.multisampled ? 1 : 0);
+        writer.writeWord(static_cast<std::uint32_t>(input.binding));
+    }
     for (const int size : declarations.workgroupSize) {
         writer.writeWord(static_cast<std::uint32_t>(size));
     }
@@ -89,6 +98,15 @@ Declarations DeclarationCodec::read(ByteReader& reader) {
         read.type = readOptional<Package::TextureType>(reader);
         read.format = reader.readString();
         read.access = readOptional<Package::Access>(reader);
+        read.binding = static_cast<int>(reader.readWord());
+    }
+    for (std::uint32_t input = reader.readWord(); input > 0; --input) {
+        Declarations::TileInput& read = declarations.tileInputs.emplace_back();
+        read.name = reader.readString();
+        read.glslType = reader.readString();
+        read.sampleType = readOptional<Package::SampleType>(reader);
+        read.attachment = static_cast<int>(reader.readWord());
+        read.multisampled = reader.readByte() != 0;
         read.binding = static_cast<int>(reader.readWord());
     }
     for (int& size : declarations.workgroupSize) {

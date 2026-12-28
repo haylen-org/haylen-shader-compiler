@@ -1734,6 +1734,46 @@ TEST_F(TargetTest, ProgramsThatReadTheViewIndexCompileOnlyForTheTargetsThatHaveI
     }
 }
 
+// A tile input is an input with the attribute "color" of Metal, with Metal 2.3 on macOS, and an input attachment of SPIR-V, whose stage runs once for each sample when it reads its own.
+TEST_F(TargetTest, ProgramsThatReadTheColorsOfThePassCompileOnlyForTheTargetsThatHaveThem) {
+    const Package package = compile(R"(@vs main_vs
+in vec2 corner;
+void main() {
+    gl_Position = vec4(corner, 0.0, 1.0);
+}
+@end
+@fs main_fs
+@requires tileread
+layout(input_attachment_index=1, binding=2) uniform subpassInputMS light;
+layout(location=0) out vec4 frag_color;
+layout(location=1) out vec4 frag_light;
+void main() {
+    vec4 color = subpassLoad(light, gl_SampleID);
+    frag_color = color * 0.5;
+    frag_light = color / (1.0 + color.r);
+}
+@end
+@program main main_vs main_fs
+)");
+
+    const std::vector<Package::Target> expected = {Package::Target::MslMacos, Package::Target::MslIos, Package::Target::MslIosSimulator, Package::Target::Spirv};
+    EXPECT_EQ(targetsOf(package.programs[0]), expected);
+    const std::optional<std::string> spirv = SpirvModule::disassemble(fragmentOf(package, Package::Target::Spirv));
+    ASSERT_TRUE(spirv);
+    EXPECT_TRUE(contains(*spirv, "OpCapability InputAttachment")) << *spirv;
+    EXPECT_TRUE(contains(*spirv, "InputAttachmentIndex 1")) << *spirv;
+    EXPECT_TRUE(contains(*spirv, "Binding 50")) << *spirv;
+    EXPECT_TRUE(contains(*spirv, "OpCapability SampleRateShading")) << *spirv;
+    EXPECT_EQ(TargetValidator::validateSpirv(fragmentOf(package, Package::Target::Spirv)), "");
+    for (const Package::Target target : {Package::Target::MslMacos, Package::Target::MslIos, Package::Target::MslIosSimulator}) {
+        const std::string code = fragmentOf(package, target);
+        EXPECT_TRUE(contains(code, "float4 light [[color(1)]]")) << code;
+        if (TargetValidator::canValidateMetal()) {
+            EXPECT_EQ(TargetValidator::validateMetal({code}, target, target == Package::Target::MslMacos ? 3 : 0), "") << Package::targetName(target);
+        }
+    }
+}
+
 // Every stage of the target "dxil" is a DXIL container of shader model 6.1 that DXC validated and signed, whose digest Direct3D 12 checks when it makes a program, with the wave functions of HLSL for the subgroup functions and "SV_ViewID" for the view index.
 // The container of a stage holds what Direct3D 12 reads to make a pipeline, the features, the signatures, the state that the runtime validates, the bitcode and its digest, and none of the parts of debuggers and reflection.
 TEST_F(TargetTest, DxilStagesAreContainersThatDxcSignedWithThePartsOfAPipelineAlone) {

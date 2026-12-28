@@ -10,7 +10,7 @@
 
 namespace haylen::shaderc {
 
-// The global declarations of one stage in the order the source declares them, with the places that declare them. The rules of Vulkan that glslang applies give every uniform block, storage buffer, texture, sampler and storage image a binding.
+// The global declarations of one stage in the order the source declares them, with the places that declare them. The rules of Vulkan that glslang applies give every uniform block, storage buffer, texture, sampler, storage image and tile input a binding.
 struct Declarations {
     // An input or an output of the stage, whose location is the explicit one of the source or the one the compiler assigns.
     struct Variable {
@@ -75,6 +75,17 @@ struct Declarations {
         ShaderSource::Location location;
     };
 
+    // A color attachment of the pass that a fragment stage reads at the pixel it draws, whose sample type is empty when the language does not support it, by the `input_attachment_index` of its layout.
+    struct TileInput {
+        std::string name;
+        std::string glslType;
+        std::optional<Package::SampleType> sampleType;
+        int attachment = 0;
+        bool multisampled = false;
+        int binding = 0;
+        ShaderSource::Location location;
+    };
+
     Package::Stage stage = Package::Stage::Vertex;
     std::vector<Variable> inputs;
     std::vector<Variable> outputs;
@@ -83,6 +94,7 @@ struct Declarations {
     std::vector<Texture> textures;
     std::vector<Sampler> samplers;
     std::vector<Image> images;
+    std::vector<TileInput> tileInputs;
 
     // The size of the workgroups of a compute stage, which `layout(local_size_x = ...) in;` declares, 1 in every dimension it leaves out, and whether a dimension takes its size from a specialization constant.
     std::array<int, 3> workgroupSize{};

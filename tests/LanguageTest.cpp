@@ -203,11 +203,35 @@ void main() {
 )");
 
     const std::vector<std::string> expected = {
-        "shader.glsl:9:11: error: The requirement \"waves\" does not exist. The requirements are \"subgroups\" and \"multiview\".",
+        "shader.glsl:9:11: error: The requirement \"waves\" does not exist. The requirements are \"subgroups\", \"multiview\" and \"tileread\".",
         "shader.glsl:2:11: error: The vertex stage \"main_vs\" requires \"subgroups\", but only fragment and compute stages run subgroup functions.",
         "shader.glsl:8:11: error: The fragment stage \"main_fs\" requires \"multiview\", but only vertex stages read the view index. Read \"gl_ViewIndex\" in the vertex stage and hand it to the fragment stage as a \"flat\" output.",
     };
     EXPECT_EQ(found, expected);
+}
+
+// The colors of the pass reach only fragment stages, whose variants name the requirement wherever they read one, while a variant that reads none runs on every target.
+TEST_F(LanguageTest, TileInputsNeedTheRequirementOfTheVariantsThatReadThem) {
+    static constexpr std::string_view kSource = "@feature tiles HAYLEN_TILES\n@vs main_vs\n{}void main() {{\n    gl_Position = vec4(0.0);\n}}\n@end\n@fs main_fs\n{}#ifdef HAYLEN_TILES\nlayout(input_attachment_index=0, binding=0) uniform subpassInput light;\n#endif\nout vec4 frag_color;\nvoid main() {{\n    frag_color = vec4(1.0);\n#ifdef HAYLEN_TILES\n    frag_color = subpassLoad(light);\n#endif\n}}\n@end\n@program main main_vs main_fs\n@variants main [tiles]\n";
+    const Compiler::Options options{.targets = {Package::Target::MslIos, Package::Target::Wgsl}};
+    const Package package = compile(std::format(kSource, "", "@requires tileread feature=tiles\n"), options);
+
+    ASSERT_EQ(package.programs.size(), 2U);
+    EXPECT_EQ(package.programs[0].requirements, 0U);
+    EXPECT_EQ(package.programs[0].targets.size(), 2U);
+    EXPECT_EQ(package.programs[1].requirements, Package::requirementBit(Package::Requirement::TileRead));
+    ASSERT_EQ(package.programs[1].targets.size(), 1U);
+    EXPECT_EQ(package.programs[1].targets[0].target, Package::Target::MslIos);
+
+    EXPECT_EQ(errors(std::format(kSource, "", ""), options), std::vector<std::string>{"shader.glsl:9:66: error: The fragment stage \"main_fs\" reads the tile input \"light\", which only some devices have. Add \"@requires tileread\" to the stage, with the feature of the variants that read it when the others do not."});
+    EXPECT_EQ(errors(std::format(kSource, "@requires tileread\n", "@requires tileread feature=tiles\n"), options), std::vector<std::string>{"shader.glsl:3:11: error: The vertex stage \"main_vs\" requires \"tileread\", but only fragment stages read the colors of the pass."});
+}
+
+TEST_F(LanguageTest, ReportsTileInputsReadAtAnotherSample) {
+    static constexpr std::string_view kSource = "@vs main_vs\nvoid main() {{\n    gl_Position = vec4(0.0);\n}}\n@end\n@fs main_fs\n@requires tileread\nlayout(input_attachment_index=0, binding=0) uniform subpassInputMS light;\nout vec4 frag_color;\nvoid main() {{\n    frag_color = subpassLoad(light, {});\n}}\n@end\n@program main main_vs main_fs\n";
+
+    EXPECT_EQ(compile(std::format(kSource, "gl_SampleID")).programs.size(), 1U);
+    EXPECT_EQ(errors(std::format(kSource, "gl_SampleID ^ 1")), std::vector<std::string>{"shader.glsl:6:1: error: The fragment stage \"main_fs\" reads a tile input at another sample than its own, which Metal cannot hand a stage. Read it with \"subpassLoad\" and \"gl_SampleID\" itself, such as \"subpassLoad(light, gl_SampleID)\"."});
 }
 
 TEST_F(LanguageTest, ReportsProgramsWhoseRequirementsNoTargetHas) {

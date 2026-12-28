@@ -204,6 +204,7 @@ std::vector<std::shared_ptr<const Package::Layout>> PackageReader::readLayouts(B
     const std::vector<std::vector<Package::Texture>> textureLists = readTable(index, readTextures);
     const std::vector<std::vector<Package::Sampler>> samplerLists = readTable(index, readSamplers);
     const std::vector<std::vector<Package::Image>> imageLists = readTable(index, readImages);
+    const std::vector<std::vector<Package::TileInput>> tileInputLists = readTable(index, readTileInputs);
     const std::vector<std::vector<Package::Frame>> frameLists = readTable(index, readFrames);
     const std::vector<std::vector<Package::Pair>> pairLists = readTable(index, readPairs);
 
@@ -221,6 +222,7 @@ std::vector<std::shared_ptr<const Package::Layout>> PackageReader::readLayouts(B
         layout.textures = textureLists[readIndex(index.readWord(), textureLists.size())];
         layout.samplers = samplerLists[readIndex(index.readWord(), samplerLists.size())];
         layout.images = imageLists[readIndex(index.readWord(), imageLists.size())];
+        layout.tileInputs = tileInputLists[readIndex(index.readWord(), tileInputLists.size())];
         layout.frames = frameLists[readIndex(index.readWord(), frameLists.size())];
         layout.pairs = pairLists[readIndex(index.readWord(), pairLists.size())];
         readOutputs(index, layout);
@@ -243,6 +245,7 @@ Package::Layout PackageReader::readLayout(ByteReader& index) {
     layout.textures = readTextures(index);
     layout.samplers = readSamplers(index);
     layout.images = readImages(index);
+    layout.tileInputs = readTileInputs(index);
     layout.frames = readFrames(index);
     layout.pairs = readPairs(index);
     readOutputs(index, layout);
@@ -334,6 +337,20 @@ std::vector<Package::Image> PackageReader::readImages(ByteReader& index) {
     return images;
 }
 
+std::vector<Package::TileInput> PackageReader::readTileInputs(ByteReader& index) {
+    std::vector<Package::TileInput> inputs;
+    const std::uint8_t count = index.readByte();
+    for (std::uint8_t input = 0; input < count; ++input) {
+        Package::TileInput read{.name = index.readString()};
+        read.slot = index.readByte();
+        read.attachment = index.readByte();
+        read.sampleType = static_cast<Package::SampleType>(readIndex(index.readByte(), Package::kSampleTypeNames.size()));
+        read.multisampled = readIndex(index.readByte(), 2) == 1;
+        inputs.push_back(std::move(read));
+    }
+    return inputs;
+}
+
 std::vector<Package::Frame> PackageReader::readFrames(ByteReader& index) {
     std::vector<Package::Frame> frames;
     const std::uint8_t count = index.readByte();
@@ -400,6 +417,7 @@ PackageReader::Interface PackageReader::readInterface(ByteReader& index) {
     code.textures = readBindings(index);
     code.samplers = readBindings(index);
     code.images = readBindings(index);
+    code.tileInputs = readBindings(index);
     const std::uint8_t names = index.readByte();
     for (std::uint8_t name = 0; name < names; ++name) {
         const int slot = index.readByte();

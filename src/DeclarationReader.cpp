@@ -128,7 +128,7 @@ void DeclarationReader::readUniform(Declarations& declarations, const glslang::T
         return;
     }
     if (type.isArray()) {
-        diagnostics.push_back(source.diagnose(location, std::format("Arrays of textures, samplers or storage images such as \"{}\" are not supported. Declare each one apart.", name)));
+        diagnostics.push_back(source.diagnose(location, std::format("Arrays of textures, samplers, storage images or tile inputs such as \"{}\" are not supported. Declare each one apart.", name)));
         return;
     }
     const glslang::TSampler& sampler = type.getSampler();
@@ -136,6 +136,8 @@ void DeclarationReader::readUniform(Declarations& declarations, const glslang::T
         declarations.samplers.push_back({.name = name, .shadow = sampler.shadow, .binding = binding, .location = location});
     } else if (sampler.isCombined() && std::ranges::find(stage.frames, name, &ShaderSource::Frame::name) == stage.frames.end()) {
         diagnostics.push_back(source.diagnose(location, std::format("The combined texture sampler \"{}\" is not part of the language. Declare a texture and a sampler apart and combine them where the stage samples, such as \"texture(sampler2D(color_texture, color_sampler), uv)\".", name)));
+    } else if (sampler.isSubpass()) {
+        readTileInput(declarations, type, name, location);
     } else if (sampler.isImageClass()) {
         readImage(declarations, type, name, location);
     } else {
@@ -170,6 +172,24 @@ void DeclarationReader::readImage(Declarations& declarations, const glslang::TTy
         .type = known && !sampler.isMultiSample() ? imageType(sampler) : std::nullopt,
         .format = glslang::TQualifier::getLayoutFormatString(qualifier.getFormat()),
         .access = access,
+        .binding = static_cast<int>(qualifier.layoutBinding),
+        .location = location,
+    });
+}
+
+// The rules of Vulkan that glslang applies give every tile input its attachment.
+void DeclarationReader::readTileInput(Declarations& declarations, const glslang::TType& type, const std::string& name, const ShaderSource::Location& location) {
+    const glslang::TQualifier& qualifier = type.getQualifier();
+    const glslang::TSampler& sampler = type.getSampler();
+    const glslang::TBasicType basic = sampler.type;
+    const bool known = basic == glslang::EbtFloat || basic == glslang::EbtInt || basic == glslang::EbtUint;
+    const Package::SampleType read = basic == glslang::EbtInt ? Package::SampleType::Sint : basic == glslang::EbtUint ? Package::SampleType::Uint : Package::SampleType::Float;
+    declarations.tileInputs.push_back({
+        .name = name,
+        .glslType = sampler.getString(),
+        .sampleType = known ? std::optional(read) : std::nullopt,
+        .attachment = static_cast<int>(qualifier.layoutAttachment),
+        .multisampled = sampler.isMultiSample(),
         .binding = static_cast<int>(qualifier.layoutBinding),
         .location = location,
     });

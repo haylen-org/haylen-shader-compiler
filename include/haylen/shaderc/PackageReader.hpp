@@ -45,6 +45,7 @@ class PackageReader {
     [[nodiscard]] static std::vector<Package::Texture> readTextures(ByteReader& index);
     [[nodiscard]] static std::vector<Package::Sampler> readSamplers(ByteReader& index);
     [[nodiscard]] static std::vector<Package::Image> readImages(ByteReader& index);
+    [[nodiscard]] static std::vector<Package::TileInput> readTileInputs(ByteReader& index);
     [[nodiscard]] static std::vector<Package::Frame> readFrames(ByteReader& index);
     [[nodiscard]] static std::vector<Package::Pair> readPairs(ByteReader& index);
     static void readOutputs(ByteReader& index, Package::Layout& layout);

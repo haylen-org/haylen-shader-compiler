@@ -312,7 +312,7 @@ layout(push_constant) uniform constants { vec4 value; };
 layout(set=1, binding=5) uniform texture2D other_set;)"));
 
     const std::vector<std::string> expected = {
-        "shader.glsl:8:37: error: The combined texture sampler \"combined_texture\" is not part of the language. Declare a texture and a sampler apart and combine them where the stage samples, such as \"texture(sampler2D(color_texture, color_sampler), uv)\".", "shader.glsl:11:37: error: Arrays of textures, samplers or storage images such as \"textures\" are not supported. Declare each one apart.", "shader.glsl:12:8: error: Push constants such as \"constants\" are not supported. Declare a uniform block with a binding instead.", "shader.glsl:13:44: error: The language has no descriptor sets, so \"other_set\" cannot take \"set\". Remove it from its layout.", "shader.glsl:10:8: error: The storage buffer \"storage\" is not \"readonly\", but vertex and fragment stages only read storage buffers. Declare it as \"readonly buffer storage\".", "shader.glsl:7:44: error: The texture \"multisampled_texture\" is a \"texture2DMSArray\", but textures are \"texture2D\", \"texture2DArray\", \"texture3D\", \"textureCube\", \"textureCubeArray\" or \"texture2DMS\", with \"i\" or \"u\" in front for integers.", "shader.glsl:9:42: error: The fragment stage \"main_fs\" declares the storage image \"storage_image\", but only compute stages write storage images.",
+        "shader.glsl:8:37: error: The combined texture sampler \"combined_texture\" is not part of the language. Declare a texture and a sampler apart and combine them where the stage samples, such as \"texture(sampler2D(color_texture, color_sampler), uv)\".", "shader.glsl:11:37: error: Arrays of textures, samplers, storage images or tile inputs such as \"textures\" are not supported. Declare each one apart.", "shader.glsl:12:8: error: Push constants such as \"constants\" are not supported. Declare a uniform block with a binding instead.", "shader.glsl:13:44: error: The language has no descriptor sets, so \"other_set\" cannot take \"set\". Remove it from its layout.", "shader.glsl:10:8: error: The storage buffer \"storage\" is not \"readonly\", but vertex and fragment stages only read storage buffers. Declare it as \"readonly buffer storage\".", "shader.glsl:7:44: error: The texture \"multisampled_texture\" is a \"texture2DMSArray\", but textures are \"texture2D\", \"texture2DArray\", \"texture3D\", \"textureCube\", \"textureCubeArray\" or \"texture2DMS\", with \"i\" or \"u\" in front for integers.", "shader.glsl:9:42: error: The fragment stage \"main_fs\" declares the storage image \"storage_image\", but only compute stages write storage images.",
     };
     EXPECT_EQ(found, expected);
 }
@@ -605,6 +605,37 @@ void main() {
     EXPECT_EQ(layout.images[1].access, Package::Access::Write);
 }
 
+TEST_F(ReflectionTest, ReportsTileInputsTheLanguageDoesNotSupport) {
+    const std::vector<std::string> found = errors(R"(@vs main_vs
+void main() {
+    gl_Position = vec4(0.0);
+}
+@end
+@fs main_fs
+@requires tileread
+layout(input_attachment_index=4, binding=0) uniform subpassInput far_attachment;
+layout(input_attachment_index=0, binding=4) uniform subpassInput far_slot;
+layout(input_attachment_index=0, binding=1) uniform subpassInput first;
+layout(input_attachment_index=1, binding=1) uniform subpassInput again;
+layout(input_attachment_index=1, binding=2) uniform subpassInput several[2];
+out vec4 frag_color;
+void main() {
+    frag_color = subpassLoad(first);
+}
+@end
+@program main main_vs main_fs
+)",
+                                                  {.targets = {Package::Target::Spirv}});
+
+    const std::vector<std::string> expected = {
+        "shader.glsl:12:66: error: Arrays of textures, samplers, storage images or tile inputs such as \"several\" are not supported. Declare each one apart.",
+        "shader.glsl:8:66: error: The tile input \"far_attachment\" reads the color attachment 4, but a pass has the color attachments 0 to 3.",
+        "shader.glsl:9:66: error: The tile input \"far_slot\" binds to 4, but tile inputs bind from 0 to 3.",
+        "shader.glsl:11:66: error: The tile input \"again\" binds to 1, which the tile input \"first\" at line 10 of \"shader.glsl\" already takes.",
+    };
+    EXPECT_EQ(found, expected);
+}
+
 TEST_F(ReflectionTest, GivesComputeStagesWithoutASizeWorkgroupsOfOne) {
     const Package package = compile("@cs one_cs\nvoid main() {\n}\n@end\n@program one one_cs\n", {.targets = {Package::Target::Wgsl}});
 
@@ -629,7 +660,7 @@ void main() {
                                                   {.targets = {Package::Target::Spirv}});
 
     const std::vector<std::string> expected = {
-        "shader.glsl:8:51: error: Arrays of textures, samplers or storage images such as \"images\" are not supported. Declare each one apart.", "shader.glsl:3:51: error: The storage image \"read_image\" is \"readonly\", but the compute stage \"main_cs\" reads images as textures. Declare a texture and a sampler and read it with \"texelFetch\", or make the image \"writeonly\".", "shader.glsl:4:42: error: The storage image \"both_image\" is read and written, which every graphics API allows only in the formats \"r32f\", \"r32ui\" or \"r32i\", not \"rgba8\". Declare it as \"writeonly\", or give it one of those formats.", "shader.glsl:5:52: error: The storage image \"two_image\" has the format \"rg16f\", but storage images take \"rgba32f\", \"rgba16f\", \"r32f\", \"rgba8\", \"rgba8_snorm\", \"rgba32ui\", \"rgba16ui\", \"rgba8ui\", \"r32ui\", \"rgba32i\", \"rgba16i\", \"rgba8i\" or \"r32i\" in their layout, such as \"layout(binding=0, rgba8) uniform writeonly image2D two_image;\".", "shader.glsl:6:54: error: The storage image \"cube_image\" is an \"imageCube\", but storage images are \"image2D\", \"image2DArray\" or \"image3D\", with \"i\" or \"u\" in front for integers.", "shader.glsl:7:51: error: The storage image \"far_image\" binds to 8, but storage images bind from 0 to 7.", "shader.glsl:9:43: error: The storage image \"again_image\" binds to 1, which the storage image \"both_image\" at line 4 of \"shader.glsl\" already takes.",
+        "shader.glsl:8:51: error: Arrays of textures, samplers, storage images or tile inputs such as \"images\" are not supported. Declare each one apart.", "shader.glsl:3:51: error: The storage image \"read_image\" is \"readonly\", but the compute stage \"main_cs\" reads images as textures. Declare a texture and a sampler and read it with \"texelFetch\", or make the image \"writeonly\".", "shader.glsl:4:42: error: The storage image \"both_image\" is read and written, which every graphics API allows only in the formats \"r32f\", \"r32ui\" or \"r32i\", not \"rgba8\". Declare it as \"writeonly\", or give it one of those formats.", "shader.glsl:5:52: error: The storage image \"two_image\" has the format \"rg16f\", but storage images take \"rgba32f\", \"rgba16f\", \"r32f\", \"rgba8\", \"rgba8_snorm\", \"rgba32ui\", \"rgba16ui\", \"rgba8ui\", \"r32ui\", \"rgba32i\", \"rgba16i\", \"rgba8i\" or \"r32i\" in their layout, such as \"layout(binding=0, rgba8) uniform writeonly image2D two_image;\".", "shader.glsl:6:54: error: The storage image \"cube_image\" is an \"imageCube\", but storage images are \"image2D\", \"image2DArray\" or \"image3D\", with \"i\" or \"u\" in front for integers.", "shader.glsl:7:51: error: The storage image \"far_image\" binds to 8, but storage images bind from 0 to 7.", "shader.glsl:9:43: error: The storage image \"again_image\" binds to 1, which the storage image \"both_image\" at line 4 of \"shader.glsl\" already takes.",
     };
     EXPECT_EQ(found, expected);
 }

@@ -28,10 +28,13 @@ class DeclarationChecker {
     // Checks the locations that the color outputs of the fragment stage took against the color targets that every device draws into.
     static void checkColorOutputs(const Declarations& fragment, const ShaderSource::Program& program, const ShaderSource& source, std::vector<Diagnostic>& diagnostics);
 
-    // Checks a property of a stage against the types of the members of its uniform blocks, by their names, and whether a texture of the stage has its name, across every variant of the stage.
     // Reports every storage buffer that a stage of the target "glsl300es", which has none, declares.
     static void checkPortable(const Declarations& declarations, const ShaderSource::Stage& stage, const ShaderSource& source, std::vector<Diagnostic>& diagnostics);
 
+    // Reports every tile input that a stage declares in a variant whose requirements lack `TileRead`.
+    static void checkTileReads(const Declarations& declarations, unsigned requirements, const ShaderSource::Stage& stage, const ShaderSource& source, std::vector<Diagnostic>& diagnostics);
+
+    // Checks a property of a stage against the types of the members of its uniform blocks, by their names, and whether a texture of the stage has its name, across every variant of the stage.
     static void checkProperty(const ShaderSource::PropertyTag& tag, const ShaderSource::Stage& stage, const std::map<std::string, std::string>& members, bool texture, const ShaderSource& source, std::vector<Diagnostic>& diagnostics);
 
   private:
@@ -50,18 +53,21 @@ class DeclarationChecker {
         std::vector<Binding> textures;
         std::vector<Binding> samplers;
         std::vector<Binding> images;
+        std::vector<Binding> tileInputs;
     };
 
     static const std::array<std::string_view, 9> kMemberTypes;
     static const std::array<std::string_view, 13> kStorageMemberTypes;
     static const std::array<std::string_view, 6> kTextureTypes;
     static const std::array<std::string_view, 3> kImageTypes;
+    static const std::array<std::string_view, 2> kTileInputTypes;
     static const std::array<std::string_view, 3> kReadWriteFormats;
 
     static void checkStage(const Declarations& declarations, const ShaderSource::Stage& stage, const ShaderSource& source, Slots& slots, std::vector<Diagnostic>& diagnostics);
     static void checkBlock(const Declarations::Block& block, const ShaderSource& source, std::vector<Diagnostic>& diagnostics);
     static void checkStorageBuffer(const Declarations::StorageBuffer& buffer, const ShaderSource::Stage& stage, const ShaderSource& source, std::vector<Diagnostic>& diagnostics);
     static void checkImage(const Declarations::Image& image, const ShaderSource::Stage& stage, const ShaderSource& source, std::vector<Diagnostic>& diagnostics);
+    static void checkTileInput(const Declarations::TileInput& input, const ShaderSource& source, std::vector<Diagnostic>& diagnostics);
     static void checkWorkgroup(const Declarations& declarations, const ShaderSource::Stage& stage, const ShaderSource& source, std::vector<Diagnostic>& diagnostics);
     static void checkTags(const Declarations& declarations, const ShaderSource::Stage& stage, const ShaderSource& source, std::vector<Diagnostic>& diagnostics);
     [[nodiscard]] static bool checkBinding(std::string_view kind, const std::string& name, int binding, int slots, const ShaderSource::Location& location, const ShaderSource& source, std::vector<Diagnostic>& diagnostics);

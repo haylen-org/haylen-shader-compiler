@@ -67,6 +67,12 @@ CPMAddPackage(
 )
 haylen_shaderc_disable_folder_warnings("${spirv_cross_SOURCE_DIR}")
 
+# Abseil, which Tint links, takes the runtime of MSVC from an option of its own instead of the one of the project, so it follows the project here.
+set(HAYLEN_SHADERC_ABSEIL_STATIC_RUNTIME OFF)
+if(CMAKE_MSVC_RUNTIME_LIBRARY AND NOT CMAKE_MSVC_RUNTIME_LIBRARY MATCHES "DLL$")
+  set(HAYLEN_SHADERC_ABSEIL_STATIC_RUNTIME ON)
+endif()
+
 # Tint of the Dawn project reads SPIR-V and writes WGSL. Dawn is pinned to its latest release, and its own script fetches the sources it depends on. Only the library of Tint builds, with the SPIR-V reader and the WGSL reader and writer, while every backend, sample, test and tool of Dawn stays off.
 CPMAddPackage(
   NAME dawn
@@ -74,6 +80,7 @@ CPMAddPackage(
   URL_HASH SHA256=280de486f70ba322c09ecba0b8044d47d87cb78cb9117eb5de1ba01ca1368a5d
   OPTIONS
     "DAWN_FETCH_DEPENDENCIES ON"
+    "ABSL_MSVC_STATIC_RUNTIME ${HAYLEN_SHADERC_ABSEIL_STATIC_RUNTIME}"
     "DAWN_BUILD_SAMPLES OFF"
     "DAWN_BUILD_TESTS OFF"
     "DAWN_BUILD_PROTOBUF OFF"

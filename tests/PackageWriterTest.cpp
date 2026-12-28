@@ -175,6 +175,7 @@ void main() {
         tables.textureLists = passLists(index, 4, 1);
         EXPECT_EQ(passLists(index, 3, 1), 1U);
         EXPECT_EQ(passLists(index, 5, 1), 1U);
+        EXPECT_EQ(passLists(index, 4, 1), 1U);
         EXPECT_EQ(index.readWord(), 1U);
         EXPECT_EQ(index.readByte(), 0);
         const std::uint32_t pairLists = index.readWord();

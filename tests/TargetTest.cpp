@@ -897,6 +897,87 @@ void main() {
     }
 }
 
+// The value that a stage declares "mediump" takes 16 bits where the target can tell the device so. One function leaves a loop early, the highlight stays "highp", and both precisions meet in the arguments of the calls, in either direction and through an "inout".
+TEST_F(TargetTest, MediumpValuesTakeSixteenBitsOnTheTargetsThatKnowThem) {
+    // clang-format off
+    const std::string source = R"(@vs main_vs
+in vec2 corner;
+out vec2 place;
+out mediump vec3 tint;
+void main() {
+    place = corner;
+    tint = vec3(corner, 1.0);
+    gl_Position = vec4(corner, 0.0, 1.0);
+}
+@end
+@fs main_fs
+layout(binding=0) uniform light_params {
+    vec4 colors[4];
+    vec4 count;
+};
+layout(binding=0) uniform texture2D albedo_map;
+layout(binding=0) uniform sampler albedo_sampler;
+in vec2 place;
+in mediump vec3 tint;
+out vec4 frag_color;
+mediump vec3 gather(mediump vec3 normal) {
+    mediump vec3 sum = vec3(0.0);
+    for (int index = 0; index < 4; ++index) {
+        if (index >= int(count.x)) {
+            return sum;
+        }
+        sum += colors[index].rgb * max(normal.z, 0.25);
+    }
+    return sum * 0.5;
+}
+float fade(float distance, inout vec3 light) {
+    light *= distance;
+    return distance * 0.5;
+}
+void main() {
+    mediump vec4 albedo = texture(sampler2D(albedo_map, albedo_sampler), place);
+    if (albedo.a < 0.5) {
+        discard;
+    }
+    float highlight = pow(place.x, 32.0) * place.y;
+    vec3 toward = vec3(place, 1.0);
+    mediump vec3 light = gather(normalize(toward));
+    mediump float faded = fade(albedo.r, light);
+    frag_color = vec4(albedo.rgb * tint * light * faded + highlight, 1.0);
+}
+@end
+@program main main_vs main_fs
+)";
+    // clang-format on
+    const Package package = compile(source);
+    const Package plain = compile(std::regex_replace(source, std::regex("mediump "), ""));
+
+    for (const Package::Target target : {Package::Target::MslMacos, Package::Target::MslIos, Package::Target::MslIosSimulator}) {
+        const std::string metal = fragmentOf(package, target);
+        EXPECT_GT(count(metal, R"(\bhalf3?\()"), 4) << metal;
+        EXPECT_EQ(count(metal, R"(float highlight|float \w+ = powr?\()"), 0) << metal;
+        EXPECT_TRUE(contains(metal, "float2 place [[user(locn")) << metal;
+        EXPECT_FALSE(contains(fragmentOf(plain, target), "half"));
+        if (TargetValidator::canValidateMetal() && target != Package::Target::MslIosSimulator) {
+            EXPECT_EQ(TargetValidator::validateMetal({metal, vertexOf(package, target)}, target), "") << metal;
+        }
+    }
+    for (const Package::Target target : {Package::Target::Glsl300es, Package::Target::Glsl310es}) {
+        const std::string glsl = fragmentOf(package, target);
+        EXPECT_TRUE(contains(glsl, "mediump vec3 gather(mediump vec3 normal)")) << glsl;
+        EXPECT_TRUE(contains(glsl, "in mediump vec3 tint;")) << glsl;
+        EXPECT_FALSE(contains(fragmentOf(plain, target), "mediump"));
+        EXPECT_EQ(TargetValidator::validateGlsl(vertexOf(package, target), glsl), "");
+    }
+    const std::string spirv = fragmentOf(package, Package::Target::Spirv);
+    EXPECT_GT(count(SpirvModule::disassemble(spirv).value_or(""), "RelaxedPrecision"), 10);
+    EXPECT_EQ(count(SpirvModule::disassemble(fragmentOf(plain, Package::Target::Spirv)).value_or(""), "RelaxedPrecision"), 0);
+    EXPECT_EQ(TargetValidator::validateSpirv(spirv), "");
+    for (const Package::Target target : {Package::Target::Hlsl5, Package::Target::Dxil, Package::Target::Glsl430, Package::Target::Wgsl}) {
+        EXPECT_EQ(fragmentOf(package, target), fragmentOf(plain, target)) << Package::targetName(target);
+    }
+}
+
 TEST_F(TargetTest, StreamFramesTakeTheFormOfEachTarget) {
     // clang-format off
     const Package package = compile(R"(@vs main_vs

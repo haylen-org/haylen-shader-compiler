@@ -34,6 +34,7 @@ The Haylen shader compiler turns one shader source into code for every graphics 
 - 🎞️ Stream frames of videos and cameras with `textureFrame`, which become two planes and a conversion on Metal, HLSL and GLSL, a combined image sampler on SPIR-V and an external texture on WGSL.
 - 🎚️ Features that are constants, which Metal, WGSL and SPIR-V keep as specialization constants, so the variants that differ only in them share one code that the device specializes.
 - 🔌 Switches, parts of the code that a device leaves out of a program as it makes it, without a variant for each one.
+- 📱 Floats of 16 bits with `mediump`, which reach Metal, Vulkan and OpenGL ES.
 - 🎛️ Properties that describe the members and textures of a material for inspectors and editors: colors, ranges, named options, units and groups.
 - 📦 A binary package whose index holds each reflection once and whose code sits in small zstd chunks ordered by the features of the variants, so a renderer decodes only the programs it draws with.
 - 🧭 Errors at the exact file, line and column, also inside included files.

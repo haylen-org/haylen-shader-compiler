@@ -212,6 +212,38 @@ OpenGL ES 3.0 and WebGL2 guarantee the inputs of a fragment stage 15 rows of 4 c
 
 A fragment stage that reads `gl_FrontFacing` counts one more flat scalar beside it, the turn of clip space that the OpenGL devices of Haylen hand it when their driver has no clip control, so a program that fits here fits on those devices too. The vertex stage passes only the outputs that the fragment stage reads, so its own 16 rows never run out first. Uniform blocks, textures and samplers stay within their own limits, which the reflection of the package holds for a renderer to check.
 
+## Precision
+
+A float takes 32 bits, on every target and in every stage. The GPU of a phone can do much of its math in 16 bits, which takes half the registers. The word `mediump` in front of a type tells the compiler that a value may take 16 bits:
+
+```glsl
+mediump vec3 shade(mediump vec3 color, mediump vec3 normal, mediump vec3 toward) {
+    mediump float facing = max(dot(normal, toward), 0.0);
+    return color * facing;
+}
+```
+
+It goes on variables, on the parameters and the results of functions, and on the inputs and the outputs of stages. The result of an operation is `mediump` when all of its operands are. A value of one precision may go into a variable or a parameter of the other, which converts it.
+
+What the word does depends on the target:
+
+| Target | What `mediump` does |
+| --- | --- |
+| `msl-macos`, `msl-ios` and `msl-ios-simulator` | The math of the floats takes the type `half`. The inputs, the outputs, the uniform blocks and what a texture returns stay `float`, and the values convert where both meet. |
+| `glsl300es` and `glsl310es` | The word stays in the code, and the driver chooses the size. |
+| `spirv` | The results carry the decoration `RelaxedPrecision`, and the driver chooses the size. |
+| `hlsl5`, `dxil`, `glsl430` and `wgsl` | Nothing. The code is the one without the word. |
+
+A float of 16 bits has about three decimal digits, ends at 65504 and loses what is smaller than about 0.00000006. These rules keep an image right:
+
+- Use `mediump` for colors, weights, roughness and the sums of light.
+- Leave the normal and the directions of a sharp highlight at 32 bits. The highlight lives where their dot product is almost 1, and 16 bits have few steps there, which show as rings.
+- Leave positions, depths, texture coordinates, times, matrices and light without a bound at 32 bits.
+- Look at the square of a small number and at a small constant that keeps a division from zero. In 16 bits `0.0001 * 0.0001` is `0.0`.
+- Compare the image with and without the word on a device that takes it, since a device with 32 bits alone shows no difference.
+
+An integer may take `mediump` too, which only GLSL ES and SPIR-V pass on.
+
 ## Uniform blocks
 
 A uniform block holds the values that the program reads for a draw. Every uniform block has a binding from 0 to 7, which is its slot. Both stages of a render program may read one block at one slot when they declare it the same way, with the same name and the same members, such as through a `@block` that both include. The reflection then lists the block once with both stages, and a GPU device binds it to both. Two blocks at one slot with other names or other members are an error, and so are two blocks of one stage at one slot. The members of a block follow the std140 layout, and the block takes whole vectors of 16 bytes, so the size of a block is the end of its last member rounded up to a multiple of 16. The reflection marks each member whose value reaches an output of the stage, a storage buffer, a storage image or a `discard`, through any variable, structure, function and branch, so a renderer knows which values a program depends on, such as whether a program reads the time. A member that a stage only copies into a field that nothing reads stays unmarked, and so does one that only code after a branch that a constant rules out reads. The marks follow the values without computing them, so a member that another value replaces, or that the code multiplies by a constant zero, may be marked too, and a member that the stage reads always is.

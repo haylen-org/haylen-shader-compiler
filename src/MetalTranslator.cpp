@@ -4,6 +4,7 @@
 
 #include <spirv_msl.hpp>
 
+#include "HalfFloats.hpp"
 #include "TargetBindings.hpp"
 
 namespace haylen::shaderc {
@@ -30,7 +31,7 @@ std::uint32_t MetalTranslator::chooseMinor(unsigned requirements, Package::Targe
 std::string MetalTranslator::translate(const Translation::Stage& stage, const Package::Code& view, Package::Function& function, const ShaderSource& source) {
     const unsigned requirements = stage.requirements;
     try {
-        spirv_cross::CompilerMSL compiler(*stage.words);
+        spirv_cross::CompilerMSL compiler(HalfFloats::lower(*stage.words));
         spirv_cross::CompilerMSL::Options options = compiler.get_msl_options();
         options.platform = view.target == Package::Target::MslMacos ? spirv_cross::CompilerMSL::Options::macOS : spirv_cross::CompilerMSL::Options::iOS;
         options.enable_decoration_binding = true;

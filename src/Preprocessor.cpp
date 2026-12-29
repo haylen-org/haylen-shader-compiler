@@ -39,7 +39,8 @@ ShaderSource Preprocessor::run(const std::filesystem::path& input) {
     included.clear();
     diagnostics.clear();
 
-    root = input.parent_path();
+    // A file named without a folder lies in the current one, whose empty path not every C++ library makes absolute.
+    root = std::filesystem::absolute(input).parent_path();
     if (input.extension() == kGraphExtension) {
         addFile(input, readGraph(input));
         // The shader of a graph holds no trace of its list, which the package keeps, so the list joins what decides the package.

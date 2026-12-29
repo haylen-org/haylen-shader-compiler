@@ -73,6 +73,17 @@ TEST_F(CommandLineTest, WritesThePackage) {
     EXPECT_EQ(package.programs[0].targets.size(), 2U);
 }
 
+// The program runs in the folder of the file, as the first example of the guide of the language does.
+TEST_F(CommandLineTest, TakesAFileOfTheCurrentFolder) {
+    folder.write("main.glsl", kSource);
+    const std::filesystem::path before = std::filesystem::current_path();
+    std::filesystem::current_path(folder.getPath());
+    const int status = run({"main.glsl", "--output", "main.shader", "--target", "wgsl"});
+    std::filesystem::current_path(before);
+    EXPECT_EQ(status, CommandLine::kSuccess) << err.str();
+    EXPECT_EQ(PackageReader::read(PackageReader::readFile(path("main.shader"))).name, "main");
+}
+
 TEST_F(CommandLineTest, CompilesTheVariantsThatTheSourceDeclares) {
     const std::string input = folder.write("main.glsl", std::string(kSource) + "@feature lit HAYLEN_LIT\n@feature batch HAYLEN_BATCH HAYLEN_LIT\n@variants main [lit|batch]\n").string();
 

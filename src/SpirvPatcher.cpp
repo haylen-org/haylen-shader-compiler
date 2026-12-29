@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <optional>
 #include <set>
+#include <span>
+#include <stdexcept>
 
 #include <GLSL.std.450.h>
 #include <spirv.hpp>
@@ -263,7 +266,7 @@ std::vector<std::uint32_t> SpirvPatcher::markDepthImages(const std::vector<std::
 std::vector<std::uint32_t> SpirvPatcher::removeUnreadCalls(const std::vector<std::uint32_t>& words) {
     const std::map<std::uint32_t, Effects> effects = findEffects(words);
 
-    // A call leaves when its callee changes nothing that the caller sees and no instruction reads its result, while the names and decorations of the result go with it. A line of the source is a number and no id, and any other literal word that equals a result keeps its call as it was.
+    // A call leaves when its callee changes nothing that the caller sees and no instruction reads its result, while the names and decorations of the result go with it.
     std::set<std::uint32_t> calls;
     for (std::size_t position = kHeaderWords; position < words.size(); position += words[position] >> 16) {
         if ((words[position] & 0xFFFF) != spv::OpFunctionCall) {
@@ -275,18 +278,12 @@ std::vector<std::uint32_t> SpirvPatcher::removeUnreadCalls(const std::vector<std
             calls.insert(words[position + 2]);
         }
     }
-    for (std::size_t position = kHeaderWords; position < words.size() && !calls.empty(); position += words[position] >> 16) {
-        const std::uint32_t count = words[position] >> 16;
-        const std::uint32_t opcode = words[position] & 0xFFFF;
-        if (isAnnotation(opcode) || opcode == spv::OpLine) {
-            continue;
-        }
-
-        const std::size_t first = opcode == spv::OpFunctionCall ? 3 : 1;
-        for (std::size_t word = position + first; word < position + count; ++word) {
-            calls.erase(words[word]);
-        }
+    if (calls.empty()) {
+        return words;
     }
+    // clang-format off
+    forEachUse(words, [&calls](std::uint32_t, std::size_t, std::uint32_t id) { calls.erase(id); });
+    // clang-format on
     if (calls.empty()) {
         return words;
     }
@@ -313,19 +310,17 @@ std::vector<std::uint32_t> SpirvPatcher::removeUnreadVariables(const std::vector
         }
     }
 
-    // Every use besides the place that a store writes keeps the variable, and so does any other literal word that equals its number.
-    for (std::size_t position = kHeaderWords; position < words.size() && !unread.empty(); position += words[position] >> 16) {
-        const std::uint32_t count = words[position] >> 16;
-        const std::uint32_t opcode = words[position] & 0xFFFF;
-        if (isAnnotation(opcode) || opcode == spv::OpLine) {
-            continue;
-        }
-
-        const std::size_t first = opcode == spv::OpVariable ? 3 : opcode == spv::OpStore ? 2 : 1;
-        for (std::size_t word = position + first; word < position + count; ++word) {
-            unread.erase(words[word]);
-        }
+    if (unread.empty()) {
+        return words;
     }
+    // Every use besides the place that a store writes keeps the variable.
+    // clang-format off
+    forEachUse(words, [&unread](std::uint32_t opcode, std::size_t word, std::uint32_t id) {
+        if (opcode != spv::OpStore || word != 1) {
+            unread.erase(id);
+        }
+    });
+    // clang-format on
     if (unread.empty()) {
         return words;
     }
@@ -342,6 +337,30 @@ std::vector<std::uint32_t> SpirvPatcher::removeUnreadVariables(const std::vector
         }
     }
     return removed;
+}
+
+// Only SPIRV-Tools knows which words of an instruction are ids and which are plain numbers, such as the value of a constant, which may equal an id.
+void SpirvPatcher::forEachUse(const std::vector<std::uint32_t>& words, const std::function<void(std::uint32_t, std::size_t, std::uint32_t)>& visit) {
+    const std::unique_ptr<spv_context_t, decltype(&spvContextDestroy)> context(spvContextCreate(SPV_ENV_UNIVERSAL_1_3), &spvContextDestroy);
+    auto* const visitor = const_cast<void*>(static_cast<const void*>(&visit));
+    if (spvBinaryParse(context.get(), visitor, words.data(), words.size(), nullptr, &SpirvPatcher::visitInstruction, nullptr) != SPV_SUCCESS) {
+        throw std::runtime_error("SPIRV-Tools cannot read a stage that glslang compiled.");
+    }
+}
+
+spv_result_t SpirvPatcher::visitInstruction(void* visitor, const spv_parsed_instruction_t* instruction) {
+    const auto& visit = *static_cast<const std::function<void(std::uint32_t, std::size_t, std::uint32_t)>*>(visitor);
+    if (isAnnotation(instruction->opcode) || instruction->opcode == spv::OpLine) {
+        return SPV_SUCCESS;
+    }
+
+    for (const spv_parsed_operand_t& operand : std::span(instruction->operands, instruction->num_operands)) {
+        const bool id = operand.type == SPV_OPERAND_TYPE_ID || operand.type == SPV_OPERAND_TYPE_TYPE_ID || operand.type == SPV_OPERAND_TYPE_MEMORY_SEMANTICS_ID || operand.type == SPV_OPERAND_TYPE_SCOPE_ID;
+        if (id) {
+            visit(instruction->opcode, operand.offset, instruction->words[operand.offset]);
+        }
+    }
+    return SPV_SUCCESS;
 }
 
 // The effects of every function, which take the effects of the functions it calls until no function gains one, since a module may declare a callee after its caller.

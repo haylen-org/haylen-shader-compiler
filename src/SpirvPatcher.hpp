@@ -2,11 +2,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <initializer_list>
 #include <map>
 #include <optional>
 #include <string>
 #include <vector>
+
+#include <spirv-tools/libspirv.h>
 
 namespace haylen::shaderc {
 
@@ -66,6 +69,9 @@ class SpirvPatcher {
 
     [[nodiscard]] static std::map<std::uint32_t, Effects> findEffects(const std::vector<std::uint32_t>& words);
     static void addWrite(Effects& effects, const std::map<std::uint32_t, Root>& roots, std::uint32_t pointer);
+    // Calls the visitor for every id that an instruction reads, besides those of names, decorations and lines, with the opcode, the place of the word in the instruction and the id.
+    static void forEachUse(const std::vector<std::uint32_t>& words, const std::function<void(std::uint32_t, std::size_t, std::uint32_t)>& visit);
+    static spv_result_t visitInstruction(void* visitor, const spv_parsed_instruction_t* instruction);
     [[nodiscard]] static bool isAnnotation(std::uint32_t opcode) noexcept;
 
     static constexpr std::size_t kHeaderWords = 5;

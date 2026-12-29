@@ -883,6 +883,47 @@ void main() {
     }
 }
 
+// The numbers of a stage may equal the id of any of its results, so whether something reads a result depends on the ids of the instructions and never on a number of the code.
+TEST_F(TargetTest, CallsThatNothingReadsLeaveWhateverNumbersTheStageHolds) {
+    std::string numbers;
+    for (int number = 1; number <= 500; ++number) {
+        numbers += std::format("    sum += index * {};\n", number);
+    }
+    // clang-format off
+    const Package package = compile(R"(@vs main_vs
+in vec2 corner;
+void main() {
+    gl_Position = vec4(corner, 0.0, 1.0);
+}
+@end
+@fs main_fs
+layout(binding=0) uniform row_table {
+    vec4 rows[8];
+    vec4 place;
+};
+vec4 unread;
+vec4 row(int first) {
+    return rows[first];
+}
+void fill(int first) {
+    unread = row(first + 3);
+}
+out vec4 frag_color;
+void main() {
+    int index = int(place.x);
+    int sum = 0;
+    fill(index);
+)" + numbers + R"(    frag_color = vec4(float(sum));
+}
+@end
+@program main main_vs main_fs
+)");
+    // clang-format on
+    for (const Package::Target target : {Package::Target::MslMacos, Package::Target::Hlsl5, Package::Target::Glsl300es, Package::Target::Wgsl}) {
+        EXPECT_EQ(count(fragmentOf(package, target), R"(\bunread\b|\brow\(|\bfill\(|param)"), 0) << Package::targetName(target);
+    }
+}
+
 // A switch gives no variant: the targets that specialize constants keep its boolean for the device, and the others hold its part with the test of the draw alone.
 TEST_F(TargetTest, SwitchesLeaveTheirPartToTheDeviceWithoutAVariant) {
     // clang-format off

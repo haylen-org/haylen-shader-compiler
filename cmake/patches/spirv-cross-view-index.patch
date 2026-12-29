@@ -1,0 +1,14 @@
+--- a/spirv_glsl.cpp
++++ b/spirv_glsl.cpp
+@@ -19974,6 +19974,11 @@
+ 		expected_type = SPIRType::UInt;
+ 		break;
+ 
++	case BuiltInViewIndex:
++		// The gl_ViewIndex of Vulkan GLSL is an int, while the gl_ViewID_OVR of the multiview extension of OpenGL is a uint.
++		expected_type = options.vulkan_semantics ? SPIRType::Int : SPIRType::UInt;
++		break;
++
+ 	default:
+ 		break;
+ 	}

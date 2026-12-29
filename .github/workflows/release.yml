@@ -184,6 +184,8 @@ jobs:
   publish:
     name: Publish
     needs: build
+    # The environment waits for the approval of a reviewer, so the archives of the release change only once Haylen is ready for its new pin.
+    environment: release
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

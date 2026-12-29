@@ -193,6 +193,8 @@ ExternalProject_Add(dxc-build
     "-DCMAKE_OSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}"
     "-DCMAKE_SHARED_LINKER_FLAGS=${CMAKE_SHARED_LINKER_FLAGS}"
     "-DLLVM_USE_CRT_RELEASE=${HAYLEN_SHADERC_DXC_RUNTIME}"
+    # Unless a format is named, the project of DXC writes the debug information of all its release objects into one database with MSVC, and no compiler cache keeps such an object, so the format here is the one that stays inside each object.
+    -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded
     -DHLSL_INCLUDE_TESTS=OFF
     -DLLVM_INCLUDE_TESTS=OFF
     -DCLANG_INCLUDE_TESTS=OFF

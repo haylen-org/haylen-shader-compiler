@@ -83,14 +83,7 @@ std::vector<VariantExpander::Pick> VariantExpander::pick(const ShaderSource::Var
 
 VariantExpander::Variant VariantExpander::describe(const ShaderSource& source, std::size_t program, const Pick& pick) {
     // The name lists the features in the order the source declares them, so it never depends on the order of the groups.
-    Variant variant{.name = source.programs[program].name, .program = program, .key = pick.key};
-    for (std::size_t feature = 0; feature < source.features.size(); ++feature) {
-        const std::uint64_t bit = std::uint64_t{1} << feature;
-        if ((pick.shown & bit) != 0) {
-            variant.name += "_" + source.features[feature].name;
-        }
-    }
-    return variant;
+    return {.name = Package::nameVariant(source.programs[program].name, pick.shown, source.features), .program = program, .key = pick.key, .shown = pick.shown};
 }
 
 } // namespace haylen::shaderc

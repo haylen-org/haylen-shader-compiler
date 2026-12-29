@@ -17,6 +17,7 @@ class VariantExpander {
         std::string name;
         std::size_t program = 0;
         std::uint64_t key = 0;
+        std::uint64_t shown = 0;
     };
 
     // Throws `CompileError` with every variant that two tags declare.

@@ -8,6 +8,8 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <utility>
 
 #include <zstd.h>
 
@@ -122,12 +124,12 @@ Package PackageReader::read(std::span<const std::uint8_t> bytes) {
 
     const std::vector<std::shared_ptr<const Package::Layout>> layouts = readLayouts(index);
     const std::vector<Interface> interfaces = readTable(index, readInterface);
-    const std::uint32_t programCount = index.readWord();
-    for (std::uint32_t program = 0; program < programCount; ++program) {
-        package.programs.push_back(readProgram(index, targets, package.sources.size(), layouts, interfaces));
-    }
+    const std::vector<std::string> sourcePrograms = readTexts(index);
+    readPrograms(index, sourcePrograms, package);
+    readCodes(index, package, targets, layouts, interfaces);
+    checkOrders(index, sourcePrograms, package);
     if (!index.isAtEnd()) {
-        throw std::runtime_error("The index of the package holds more than its programs.");
+        throw std::runtime_error("The index of the package holds more than its programs and their orders.");
     }
     return package;
 }
@@ -147,45 +149,100 @@ std::vector<std::uint8_t> PackageReader::readFile(const std::filesystem::path& p
     return bytes;
 }
 
+std::vector<std::string> PackageReader::readTexts(ByteReader& index) {
+    std::vector<std::string> texts;
+    const std::uint16_t count = index.readShort();
+    for (std::uint16_t text = 0; text < count; ++text) {
+        texts.push_back(index.readString());
+    }
+    return texts;
+}
+
+// Every program names its `@program` by its number, its features by its key and the first of its codes, which follow those of the program before it.
+void PackageReader::readPrograms(ByteReader& index, const std::vector<std::string>& sourcePrograms, Package& package) {
+    std::size_t codes = 0;
+    const std::uint32_t count = index.readWord();
+    for (std::uint32_t program = 0; program < count; ++program) {
+        const std::string& source = sourcePrograms[readIndex(index.readShort(), sourcePrograms.size())];
+        const std::uint64_t key = index.readLong();
+        const std::uint64_t shown = index.readLong();
+        const auto kind = static_cast<Package::Kind>(readIndex(index.readByte(), Package::kKindNames.size()));
+        const std::uint8_t requirements = index.readByte();
+        if ((shown & ~key) != 0 || (package.features.size() < Package::kMaxFeatures && (key >> package.features.size()) != 0)) {
+            throw std::runtime_error(std::format("A program of \"{}\" of the package takes a feature that the package does not hold.", source));
+        }
+
+        Package::Program read{.name = Package::nameVariant(source, shown, package.features), .program = source, .key = key, .shown = shown, .kind = kind, .requirements = requirements};
+        if (index.readWord() != codes) {
+            throw std::runtime_error(std::format("The program \"{}\" of the package holds the code of another program.", read.name));
+        }
+        read.targets.resize(index.readByte());
+        codes += read.targets.size();
+        package.programs.push_back(std::move(read));
+    }
+}
+
 // A program holds the code of the targets of the package that run it, in the order of the targets, and the code of a target holds a source for each stage of the program.
-Package::Program PackageReader::readProgram(ByteReader& index, const std::vector<Package::Target>& targets, std::size_t sources, const std::vector<std::shared_ptr<const Package::Layout>>& layouts, const std::vector<Interface>& interfaces) {
-    std::string name = index.readString();
-    std::string source = index.readString();
-    const std::uint64_t key = index.readLong();
-    const auto kind = static_cast<Package::Kind>(readIndex(index.readByte(), Package::kKindNames.size()));
-    const std::uint8_t requirements = index.readByte();
-    Package::Program read{.name = std::move(name), .program = std::move(source), .key = key, .kind = kind, .requirements = requirements};
-
-    // The codes are those of the targets of the package that run the program, in their order.
-    const std::uint8_t codeCount = index.readByte();
-    if (codeCount == 0 || codeCount > targets.size()) {
-        throw std::runtime_error(std::format("The program \"{}\" of the package holds the code of other targets than the targets of the package that run it.", read.name));
-    }
-    for (std::uint8_t entry = 0; entry < codeCount; ++entry) {
-        const auto target = static_cast<Package::Target>(readIndex(index.readByte(), Package::kTargetNames.size()));
-
-        std::vector<int> stageSources;
-        for (std::size_t stage = 0; stage < Package::stagesOf(kind).size(); ++stage) {
-            stageSources.push_back(static_cast<int>(readIndex(index.readWord(), sources)));
+void PackageReader::readCodes(ByteReader& index, Package& package, const std::vector<Package::Target>& targets, const std::vector<std::shared_ptr<const Package::Layout>>& layouts, const std::vector<Interface>& interfaces) {
+    std::size_t left = index.readWord();
+    for (Package::Program& program : package.programs) {
+        if (program.targets.empty() || program.targets.size() > left) {
+            throw std::runtime_error(std::format("The program \"{}\" of the package holds more code than the package.", program.name));
         }
-        const std::shared_ptr<const Package::Layout>& layout = layouts[readIndex(index.readWord(), layouts.size())];
-        const Interface& interface = interfaces[readIndex(index.readWord(), interfaces.size())];
-        if (!std::ranges::equal(interface.stages, Package::stagesOf(kind))) {
-            throw std::runtime_error(std::format("The program \"{}\" of the package takes the entry points of other stages than its own.", read.name));
+        left -= program.targets.size();
+        for (Package::Code& code : program.targets) {
+            code = readCode(index, program, package.sources.size(), layouts, interfaces);
         }
+        if (!Package::holdsItsTargets(program, targets)) {
+            throw std::runtime_error(std::format("The program \"{}\" of the package holds the code of other targets than the targets of the package that run it.", program.name));
+        }
+    }
+    if (left != 0) {
+        throw std::runtime_error("The package holds code that belongs to no program.");
+    }
+}
 
-        Package::Code code = interface.code;
-        code.target = target;
-        code.layout = layout;
-        for (std::size_t stage = 0; stage < stageSources.size(); ++stage) {
-            code.getFunction(Package::stagesOf(kind)[stage]).source = stageSources[stage];
+// The entries of the codes take the same bytes each, so the one of a compute program, which has one stage, holds the number 0 for a second one.
+Package::Code PackageReader::readCode(ByteReader& index, const Package::Program& program, std::size_t sources, const std::vector<std::shared_ptr<const Package::Layout>>& layouts, const std::vector<Interface>& interfaces) {
+    const auto target = static_cast<Package::Target>(readIndex(index.readByte(), Package::kTargetNames.size()));
+    const auto first = static_cast<int>(readIndex(index.readWord(), sources));
+    const auto second = static_cast<int>(readIndex(index.readWord(), sources));
+    const std::shared_ptr<const Package::Layout>& layout = layouts[readIndex(index.readWord(), layouts.size())];
+    const Interface& interface = interfaces[readIndex(index.readWord(), interfaces.size())];
+    const bool render = program.kind == Package::Kind::Render;
+    if (!std::ranges::equal(interface.stages, Package::stagesOf(program.kind)) || (!render && second != 0)) {
+        throw std::runtime_error(std::format("The program \"{}\" of the package names other stages than its own.", program.name));
+    }
+
+    Package::Code code = interface.code;
+    code.target = target;
+    code.layout = layout;
+    (render ? code.vertex : code.compute).source = first;
+    if (render) {
+        code.fragment.source = second;
+    }
+    return code;
+}
+
+// The programs follow the order of their names and then the order of their `@program` and key, each program once.
+void PackageReader::checkOrders(ByteReader& index, const std::vector<std::string>& sourcePrograms, const Package& package) {
+    // clang-format off
+    checkOrder(index, package, [](const Package::Program& program) { return std::string_view(program.name); });
+    checkOrder(index, package, [&sourcePrograms](const Package::Program& program) {
+        return std::pair(std::ranges::find(sourcePrograms, program.program) - sourcePrograms.begin(), program.key);
+    });
+    // clang-format on
+}
+
+template <typename Key> void PackageReader::checkOrder(ByteReader& index, const Package& package, Key keyOf) {
+    const Package::Program* previous = nullptr;
+    for (std::size_t place = 0; place < package.programs.size(); ++place) {
+        const Package::Program& program = package.programs[readIndex(index.readWord(), package.programs.size())];
+        if (previous != nullptr && !(keyOf(*previous) < keyOf(program))) {
+            throw std::runtime_error(std::format("The program \"{}\" of the package is out of the order that a reader finds it by.", program.name));
         }
-        read.targets.push_back(std::move(code));
+        previous = &program;
     }
-    if (!Package::holdsItsTargets(read, targets)) {
-        throw std::runtime_error(std::format("The program \"{}\" of the package holds the code of other targets than the targets of the package that run it.", read.name));
-    }
-    return read;
 }
 
 // A table is a count and its entries, each read by the function.

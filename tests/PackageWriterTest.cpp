@@ -18,6 +18,7 @@
 #include <zstd.h>
 
 #include "ByteReader.hpp"
+#include "ByteWriter.hpp"
 #include "haylen/shaderc/PackageReader.hpp"
 #include "haylen/shaderc/PackageWriter.hpp"
 #include "support/CompilerFixture.hpp"
@@ -107,11 +108,31 @@ void main() {
         return lists;
     }
 
-    static Tables readTables(std::span<const std::uint8_t> bytes) {
+    static std::vector<std::uint8_t> readIndex(std::span<const std::uint8_t> bytes) {
         ByteReader header(bytes.subspan(12, 8));
         const std::uint32_t packed = header.readWord();
         std::vector<std::uint8_t> decoded(header.readWord());
         EXPECT_EQ(ZSTD_decompress(decoded.data(), decoded.size(), bytes.subspan(20, packed).data(), packed), decoded.size());
+        return decoded;
+    }
+
+    // The package with another index in the place of its own.
+    static std::vector<std::uint8_t> withIndex(std::span<const std::uint8_t> bytes, std::span<const std::uint8_t> index) {
+        ByteReader header(bytes.subspan(12, 4));
+        const std::uint32_t packed = header.readWord();
+        std::vector<std::uint8_t> compressed(ZSTD_compressBound(index.size()));
+        compressed.resize(ZSTD_compress(compressed.data(), compressed.size(), index.data(), index.size(), 1));
+        ByteWriter changed;
+        changed.writeBytes(bytes.first(12));
+        changed.writeCount(compressed.size(), 4);
+        changed.writeCount(index.size(), 4);
+        changed.writeBytes(compressed);
+        changed.writeBytes(bytes.subspan(std::size_t{20} + packed));
+        return std::move(changed.getBytes());
+    }
+
+    static Tables readTables(std::span<const std::uint8_t> bytes) {
+        const std::vector<std::uint8_t> decoded = readIndex(bytes);
         ByteReader index(decoded);
         static_cast<void>(index.readString());
         const std::uint8_t features = index.readByte();
@@ -544,6 +565,40 @@ TEST_F(PackageWriterTest, RefusesBytesThatAreNoPackage) {
     EXPECT_THROW(static_cast<void>(PackageReader::read(std::span(bytes).first(bytes.size() - 1))), std::runtime_error);
     bytes[24] ^= 0xFFU;
     EXPECT_THROW(static_cast<void>(PackageReader::read(bytes)), std::runtime_error);
+}
+
+// A name leaves out the features that its variant takes without showing them, the programs keep the order of the source, and the two orders at the end of the index find a program by its name and by its features.
+TEST_F(PackageWriterTest, NamesProgramsByTheFeaturesTheyShowAndOrdersThemByNameAndByFeatures) {
+    const std::string source = std::string(kSource) + "@feature plain PLAIN\n@program banner main_vs main_fs\n@variants banner plain [tinted]\n";
+    const Package written = compile(source, {.targets = {Package::Target::Glsl430}});
+    const std::vector<std::uint8_t> bytes = PackageWriter::write(written);
+    const Package read = PackageReader::read(bytes);
+
+    std::vector<std::tuple<std::string, std::uint64_t, std::uint64_t>> programs;
+    for (const Package::Program& program : read.programs) {
+        programs.emplace_back(program.name, program.key, program.shown);
+    }
+    EXPECT_EQ(programs, (std::vector<std::tuple<std::string, std::uint64_t, std::uint64_t>>{{"sprite", 0, 0}, {"sprite_tinted", 1, 1}, {"banner", 2, 0}, {"banner_tinted", 3, 1}}));
+
+    const std::vector<std::uint8_t> index = readIndex(bytes);
+    ByteReader orders(std::span(index).last(32));
+    std::vector<std::uint32_t> numbers(8);
+    std::ranges::generate(numbers, [&orders] { return orders.readWord(); });
+    EXPECT_EQ(numbers, (std::vector<std::uint32_t>{2, 3, 0, 1, 0, 1, 2, 3}));
+
+    // A program out of its order, one past the programs and one that the order names twice are refused.
+    for (const std::uint8_t number : {std::uint8_t{0}, std::uint8_t{4}, std::uint8_t{2}}) {
+        std::vector<std::uint8_t> changed = index;
+        changed[changed.size() - 4] = number;
+        EXPECT_THROW(static_cast<void>(PackageReader::read(withIndex(bytes, changed))), std::runtime_error) << static_cast<int>(number);
+    }
+
+    Package repeated = written;
+    repeated.programs[1] = repeated.programs[0];
+    EXPECT_THROW(static_cast<void>(PackageWriter::write(repeated)), std::invalid_argument);
+    Package misnamed = written;
+    misnamed.programs[1].name = "sprite_plain";
+    EXPECT_THROW(static_cast<void>(PackageWriter::write(misnamed)), std::invalid_argument);
 }
 
 TEST_F(PackageWriterTest, SavesThroughATemporaryFileThatReplacesThePackage) {

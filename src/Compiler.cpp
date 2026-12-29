@@ -289,7 +289,7 @@ std::vector<CompileJob> Compiler::makeJobs(const ShaderSource& source, const std
     for (VariantExpander::Variant& variant : VariantExpander::expand(source)) {
         if ((variant.key & leftOut) == 0) {
             const ShaderSource::Program& program = source.programs[variant.program];
-            jobs.push_back({.name = std::move(variant.name), .program = &program, .key = variant.key, .requirements = source.getRequirements(program, variant.key)});
+            jobs.push_back({.name = std::move(variant.name), .program = &program, .key = variant.key, .shown = variant.shown, .requirements = source.getRequirements(program, variant.key)});
         }
     }
     if (jobs.empty()) {
@@ -386,7 +386,7 @@ Package Compiler::assemble(const ShaderSource& source, const std::filesystem::pa
     // Every distinct code of the pool is listed once, in the order the programs and their targets first use it, under the target that first uses it.
     std::vector<int> listed(codes.size(), -1);
     for (std::size_t job = 0; job < jobs.size(); ++job) {
-        Package::Program program{.name = jobs[job].name, .program = jobs[job].program->name, .key = jobs[job].key, .kind = jobs[job].program->kind, .requirements = jobs[job].requirements};
+        Package::Program program{.name = jobs[job].name, .program = jobs[job].program->name, .key = jobs[job].key, .shown = jobs[job].shown, .kind = jobs[job].program->kind, .requirements = jobs[job].requirements};
         for (std::size_t target = 0; target < targets.size(); ++target) {
             if (!jobs[job].runs(targets[target])) {
                 continue;

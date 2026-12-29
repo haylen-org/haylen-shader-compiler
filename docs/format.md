@@ -26,6 +26,7 @@ The dictionaries follow the index and the chunks follow the dictionaries, one zs
 | --- | --- | --- |
 | `name` | string | The name of the source file without its folder and its extension, such as `sprite` for `shaders/sprite.glsl`. |
 | `features` | u8 count | The features that the source declares with `@feature`, in the order it declares them. |
+| `switches` | u8 count of strings | The names of the switches that the source declares with `@switch`, in the order it declares them. |
 | `properties` | u16 count | The properties that the source declares with `@property`, each name once, in the order the stages first give them. |
 | `taken` | u64 | The bits of the features that the source takes itself: the ones that the `@variants` lines of its programs name, also those that `--without` left out, and the [attributes](language.md#attributes) that its code reads although no variant takes them. A source whose variants a library declares for every program has only such attributes. |
 | `named` | u8 | 1 for a [material graph](material-graphs.md#variants) that names its features, and 0 for any other source. |
@@ -47,9 +48,13 @@ The dictionaries follow the index and the chunks follow the dictionaries, one zs
 | `pairLists` | u32 count | The lists of texture and sampler pairs. |
 | `layouts` | u32 count | The reflections of the programs for their targets, each distinct reflection once, in the order that the programs first use them. |
 | `interfaces` | u32 count | The entry points and bindings of the programs for one target, each distinct one once, in the order that the programs first use them. |
+| `sourcePrograms` | u16 count of strings | The names that `@program` gives the programs, each name once, in the order of the source. |
 | `programs` | u32 count | Every program. |
+| `codes` | u32 count | The code of the programs for their targets, those of each program together, in the order of the programs. |
+| `nameOrder` | u32 for each program | The numbers of the programs in the order of the bytes of their names. |
+| `keyOrder` | u32 for each program | The numbers of the programs in the order of their `program` and then of their `key`. |
 
-A reader checks every count, offset, size and number of a table against what it holds before it uses them, and refuses a package whose index holds more or fewer bytes than its fields.
+A reader checks every count, offset, size and number of a table against what it holds before it uses them, and refuses a package whose index holds more or fewer bytes than its fields. The entries of `layouts`, `programs`, `codes` and the two orders take the same bytes each, so a reader finds an entry by its number, leaves the tables as they are and checks an entry once it asks for it. The orders find a program by its name, or by its `@program` and its features, with a binary search.
 
 ### Features
 
@@ -118,21 +123,25 @@ The code of a source is the text of the source of a shading language, in UTF-8, 
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `name` | string | The name of the program, the name of the variant as [the language guide](language.md#variants) gives it. |
-| `program` | string | The name that `@program` gives the program in the source, which all its variants share. |
+| `program` | u16 | The number in `sourcePrograms` of the name that `@program` gives the program in the source, which all its variants share. |
 | `key` | u64 | The features of the variant, one bit for each, as the list of features numbers them. A program without variants has the key 0. |
+| `shown` | u64 | The bits of `key` whose features the name of the variant shows, as [the language guide](language.md#variants) tells. |
 | `kind` | u8 | 0 for a render program, whose stages are the vertex stage and the fragment stage, and 1 for a compute program, whose stage is the compute stage. |
 | `requirements` | u8 | The requirements of the stages of the variant, as [the language guide](language.md#requirements) describes, with the bit 1 for `subgroups`, the bit 2 for `multiview` and the bit 4 for `tileread`. A device that lacks one refuses the program. |
-| `codes` | u8 count | The code of the program for the targets of the index that run it, in the order of the index. A target runs a program when its devices run the kind of the program, which `glsl300es` does not for a compute program, and its language has every requirement of the program, as [the targets of the language guide](language.md#targets) list. The target `port` comes last and holds the code of a program when the target that the shader tool of the port read holds it. |
+| `firstCode` | u32 | The number in `codes` of the first code of the program, the one after the last code of the program before it. |
+| `codeCount` | u8 | The count of its codes, one for each target of the index that runs it, in the order of the index. A target runs a program when its devices run the kind of the program, which `glsl300es` does not for a compute program, and its language has every requirement of the program, as [the targets of the language guide](language.md#targets) list. The target `port` comes last and holds the code of a program when the target that the shader tool of the port read holds it. |
+
+The name of a program is the name that `program` gives, followed by `_` and the name of every feature of `shown`, in the order of the features. No two programs of a package share a name, or the same `program` and `key`.
 
 The programs follow the source: every program of the source in the order it declares them, and within a program its variants in the order that its `@variants` tags and their groups give them.
 
-The code of a program for one target has these fields:
+### Codes
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `target` | u8 | The target of the code, the number of its row in the table of targets. |
-| `sources` | u32 for each stage | The index in `sources` of the source of each stage of the program, in the order of its stages, the vertex stage and then the fragment stage of a render program, or the compute stage of a compute program. |
+| `source` | u32 | The number in `sources` of the vertex stage of a render program, or of the compute stage of a compute program. |
+| `fragment` | u32 | The number in `sources` of the fragment stage of a render program, and 0 for a compute program. |
 | `layout` | u32 | The number of its reflection in `layouts`. |
 | `interface` | u32 | The number of its entry points and bindings in `interfaces`. |
 

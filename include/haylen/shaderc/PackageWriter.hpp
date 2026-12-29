@@ -6,6 +6,7 @@
 #include <map>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "haylen/shaderc/Package.hpp"
@@ -38,7 +39,7 @@ class PackageWriter {
     static constexpr std::uint8_t kColorFlag = 1;
     static constexpr std::uint8_t kRangeFlag = 2;
 
-    // Throws `std::invalid_argument` for a package without programs, with a render program that lacks a target of another program or with a program whose targets are out of their order, `std::length_error` for one with more items than the format counts, and `std::runtime_error` when zstd fails.
+    // Throws `std::invalid_argument` for a package without programs, with a render program that lacks a target of another program or with a program whose targets are out of their order, whose name is not the one of its features or that repeats another one, `std::length_error` for one with more items than the format counts, and `std::runtime_error` when zstd fails.
     [[nodiscard]] static std::vector<std::uint8_t> write(const Package& package, int level = kStrongLevel);
 
     // Writes the bytes of a package to a temporary file next to the path and renames it over the path, so readers never see a partial package. Throws `std::runtime_error`.
@@ -96,6 +97,10 @@ class PackageWriter {
     static void writeMembers(ByteWriter& writer, const std::vector<Package::Member>& members);
     [[nodiscard]] static std::vector<std::uint8_t> describeInterface(const Package::Code& code, Package::Kind kind);
     static void writeBindings(ByteWriter& writer, const std::map<int, Package::Binding>& bindings);
+    static void writePrograms(const Package& package, ByteWriter& index);
+    static void writeOrders(const Package& package, ByteWriter& index);
+    template <typename Key> static void writeOrder(const std::vector<Key>& keys, const Package& package, ByteWriter& index);
+    [[nodiscard]] static std::vector<std::string_view> findSourcePrograms(const Package& package);
     [[nodiscard]] static std::string temporarySuffix();
 };
 

@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "haylen/shaderc/Package.hpp"
@@ -50,7 +51,12 @@ class PackageReader {
     [[nodiscard]] static std::vector<Package::Pair> readPairs(ByteReader& index);
     static void readOutputs(ByteReader& index, Package::Layout& layout);
     [[nodiscard]] static std::vector<Package::Member> readMembers(ByteReader& index);
-    [[nodiscard]] static Package::Program readProgram(ByteReader& index, const std::vector<Package::Target>& targets, std::size_t sources, const std::vector<std::shared_ptr<const Package::Layout>>& layouts, const std::vector<Interface>& interfaces);
+    [[nodiscard]] static std::vector<std::string> readTexts(ByteReader& index);
+    static void readPrograms(ByteReader& index, const std::vector<std::string>& sourcePrograms, Package& package);
+    static void readCodes(ByteReader& index, Package& package, const std::vector<Package::Target>& targets, const std::vector<std::shared_ptr<const Package::Layout>>& layouts, const std::vector<Interface>& interfaces);
+    [[nodiscard]] static Package::Code readCode(ByteReader& index, const Package::Program& program, std::size_t sources, const std::vector<std::shared_ptr<const Package::Layout>>& layouts, const std::vector<Interface>& interfaces);
+    static void checkOrders(ByteReader& index, const std::vector<std::string>& sourcePrograms, const Package& package);
+    template <typename Key> static void checkOrder(ByteReader& index, const Package& package, Key keyOf);
     [[nodiscard]] static Interface readInterface(ByteReader& index);
     [[nodiscard]] static std::map<int, Package::Binding> readBindings(ByteReader& index);
     [[nodiscard]] static std::size_t readIndex(std::size_t value, std::size_t count);

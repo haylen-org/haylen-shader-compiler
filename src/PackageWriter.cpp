@@ -6,10 +6,12 @@
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <numeric>
 #include <random>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <unordered_map>
 #include <utility>
@@ -268,32 +270,30 @@ std::vector<std::uint8_t> PackageWriter::write(const Package& package, int level
     std::unordered_map<const Package::Layout*, std::size_t> layoutsWritten;
     LayoutTables layouts;
     Table interfaces;
-    ByteWriter programs;
+    ByteWriter codes;
+    std::size_t codeCount = 0;
     for (const Package::Program& program : package.programs) {
-        programs.writeString(program.name);
-        programs.writeString(program.program);
-        programs.writeLong(program.key);
-        programs.writeByte(static_cast<std::uint8_t>(program.kind));
-        programs.writeByte(static_cast<std::uint8_t>(program.requirements));
-        programs.writeCount(program.targets.size(), 1);
+        const bool render = program.kind == Package::Kind::Render;
         for (const Package::Code& code : program.targets) {
-            programs.writeByte(static_cast<std::uint8_t>(code.target));
-            for (const Package::Stage stage : Package::stagesOf(program.kind)) {
-                programs.writeCount(static_cast<std::size_t>(code.getFunction(stage).source), 4);
-            }
+            codes.writeByte(static_cast<std::uint8_t>(code.target));
+            codes.writeCount(static_cast<std::size_t>(render ? code.vertex.source : code.compute.source), 4);
+            codes.writeCount(render ? static_cast<std::size_t>(code.fragment.source) : 0, 4);
             const auto [written, added] = layoutsWritten.try_emplace(code.layout.get());
             if (added) {
                 written->second = layouts.place(*code.layout);
             }
-            programs.writeCount(written->second, 4);
-            programs.writeCount(interfaces.place(describeInterface(code, program.kind)), 4);
+            codes.writeCount(written->second, 4);
+            codes.writeCount(interfaces.place(describeInterface(code, program.kind)), 4);
         }
+        codeCount += program.targets.size();
     }
 
     layouts.write(index);
     interfaces.write(index);
-    index.writeCount(package.programs.size(), 4);
-    index.writeBytes(programs.getBytes());
+    writePrograms(package, index);
+    index.writeCount(codeCount, 4);
+    index.writeBytes(codes.getBytes());
+    writeOrders(package, index);
 
     const std::vector<std::uint8_t> packedIndex = compress(index.getBytes(), level);
     ByteWriter file;
@@ -309,6 +309,70 @@ std::vector<std::uint8_t> PackageWriter::write(const Package& package, int level
         file.writeBytes(chunk);
     }
     return std::move(file.getBytes());
+}
+
+// The entries of the programs take the same bytes each, so a reader finds one by its number and reads no other.
+void PackageWriter::writePrograms(const Package& package, ByteWriter& index) {
+    const std::vector<std::string_view> names = findSourcePrograms(package);
+    index.writeCount(names.size(), 2);
+    for (const std::string_view name : names) {
+        index.writeString(name);
+    }
+
+    index.writeCount(package.programs.size(), 4);
+    std::size_t first = 0;
+    for (const Package::Program& program : package.programs) {
+        index.writeCount(static_cast<std::size_t>(std::ranges::find(names, program.program) - names.begin()), 2);
+        index.writeLong(program.key);
+        index.writeLong(program.shown);
+        index.writeByte(static_cast<std::uint8_t>(program.kind));
+        index.writeByte(static_cast<std::uint8_t>(program.requirements));
+        index.writeCount(first, 4);
+        index.writeCount(program.targets.size(), 1);
+        first += program.targets.size();
+    }
+}
+
+// The numbers of the programs in the order of their names and in the order of their `@program` and key, where a reader finds a program in a few steps.
+void PackageWriter::writeOrders(const Package& package, ByteWriter& index) {
+    const std::vector<std::string_view> sourcePrograms = findSourcePrograms(package);
+    std::vector<std::string_view> names;
+    std::vector<std::pair<std::size_t, std::uint64_t>> keys;
+    names.reserve(package.programs.size());
+    keys.reserve(package.programs.size());
+    for (const Package::Program& program : package.programs) {
+        if ((program.shown & ~program.key) != 0 || program.name != Package::nameVariant(program.program, program.shown, package.features)) {
+            throw std::invalid_argument(std::format("The program \"{}\" is not named after its \"@program\" and the features that it takes.", program.name));
+        }
+        names.emplace_back(program.name);
+        keys.emplace_back(static_cast<std::size_t>(std::ranges::find(sourcePrograms, program.program) - sourcePrograms.begin()), program.key);
+    }
+
+    writeOrder(names, package, index);
+    writeOrder(keys, package, index);
+}
+
+template <typename Key> void PackageWriter::writeOrder(const std::vector<Key>& keys, const Package& package, ByteWriter& index) {
+    std::vector<std::size_t> order(keys.size());
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::ranges::sort(order, {}, [&keys](std::size_t program) -> const Key& { return keys[program]; });
+    for (std::size_t place = 0; place < order.size(); ++place) {
+        if (place > 0 && keys[order[place - 1]] == keys[order[place]]) {
+            throw std::invalid_argument(std::format("The programs \"{}\" and \"{}\" have the same name or take the same features of one \"@program\".", package.programs[order[place - 1]].name, package.programs[order[place]].name));
+        }
+        index.writeCount(order[place], 4);
+    }
+}
+
+// The names that `@program` gives the programs, in the order that the programs first take them.
+std::vector<std::string_view> PackageWriter::findSourcePrograms(const Package& package) {
+    std::vector<std::string_view> names;
+    for (const Package::Program& program : package.programs) {
+        if (std::ranges::find(names, program.program) == names.end()) {
+            names.emplace_back(program.program);
+        }
+    }
+    return names;
 }
 
 std::vector<std::uint8_t> PackageWriter::compress(std::span<const std::uint8_t> bytes, const Digest& digest) {

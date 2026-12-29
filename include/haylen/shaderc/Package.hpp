@@ -244,11 +244,12 @@ struct Package {
         }
     };
 
-    // A program of the package: a variant of a program of the source, which `program` names, with the features that the bits of its key give and the bit of each requirement of its stages in that variant in `requirements`, as `requirementBit` gives it. A program holds the code of every target of the package that runs its kind and has its requirements, as `holdsItsTargets` checks.
+    // A program of the package: a variant of a program of the source, which `program` names, with the features that the bits of its key give, those of them that its name shows in `shown`, which `nameVariant` makes the name of, and the bit of each requirement of its stages in that variant in `requirements`, as `requirementBit` gives it. A program holds the code of every target of the package that runs its kind and has its requirements, as `holdsItsTargets` checks.
     struct Program {
         std::string name;
         std::string program;
         std::uint64_t key = 0;
+        std::uint64_t shown = 0;
         Kind kind = Kind::Render;
         unsigned requirements = 0;
         std::vector<Code> targets;
@@ -292,6 +293,18 @@ struct Package {
     std::optional<std::vector<std::string>> graphFeatures;
     std::vector<Source> sources;
     std::vector<Program> programs;
+
+    // The name of a variant: the name of its program followed by those of the features that it shows, in the order of the features and joined by underscores.
+    template <typename Features> [[nodiscard]] static std::string nameVariant(std::string_view program, std::uint64_t shown, const Features& features) {
+        std::string name(program);
+        for (std::size_t feature = 0; feature < features.size(); ++feature) {
+            if ((shown & (std::uint64_t{1} << feature)) != 0) {
+                name += '_';
+                name += features[feature].name;
+            }
+        }
+        return name;
+    }
 
     [[nodiscard]] static std::string_view stageName(Stage stage) noexcept;
     [[nodiscard]] static std::string_view targetName(Target target) noexcept;

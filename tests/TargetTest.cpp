@@ -1444,6 +1444,48 @@ TEST_F(TargetTest, RewritesContinueAndReturnInsideLoopsForTheTargetsOfOpenGlEs) 
     EXPECT_FALSE(contains(fragmentOf(plain, Package::Target::Glsl300es), "haylen_loop_"));
 }
 
+// The compiler of Direct3D 11 refuses a "continue" inside a "switch", and only there does its HLSL take another form than the source.
+TEST_F(TargetTest, RewritesAContinueInsideASwitchForHlsl) {
+    // clang-format off
+    const auto withLoop = [](std::string_view loop) {
+        return std::format(R"(@vs main_vs
+void main() {{
+    gl_Position = vec4(0.0);
+}}
+@end
+@fs main_fs
+layout(binding=0) uniform loop_params {{
+    ivec4 taken;
+}};
+out vec4 frag_color;
+void main() {{
+    int turns = 0;
+    float travelled = 1.0;
+    do {{
+        turns += 2;
+{}
+        travelled *= 0.5;
+    }} while (turns < taken.x);
+    frag_color = vec4(travelled);
+}}
+@end
+@program main main_vs main_fs
+)", loop);
+    };
+    // clang-format on
+    const Package inside = compile(withLoop("        switch (turns & 3) {\n        case 2:\n            continue;\n        default:\n            break;\n        }"));
+    const std::string hlsl = fragmentOf(inside, Package::Target::Hlsl5);
+    EXPECT_TRUE(contains(hlsl, "haylen_loop_continued")) << hlsl;
+    EXPECT_FALSE(contains(hlsl, "continue;")) << hlsl;
+    EXPECT_FALSE(contains(fragmentOf(inside, Package::Target::MslMacos), "haylen_loop_"));
+    if (TargetValidator::canValidateHlsl()) {
+        EXPECT_EQ(TargetValidator::validateHlsl(hlsl, "ps_5_0", "main"), "");
+    }
+
+    const Package outside = compile(withLoop("        if ((turns & 3) == 2) {\n            continue;\n        }"));
+    EXPECT_FALSE(contains(fragmentOf(outside, Package::Target::Hlsl5), "haylen_loop_"));
+}
+
 TEST_F(TargetTest, LeavesOutTheVariablesThatNothingReads) {
     constexpr std::string_view source = R"(@vs main_vs
 in vec2 position;

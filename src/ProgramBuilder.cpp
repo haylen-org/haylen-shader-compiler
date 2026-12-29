@@ -230,7 +230,7 @@ void ProgramBuilder::addUnits(Plan& plan) {
         std::vector<std::size_t> taken;
         for (std::size_t stage = 0; stage < level.forms.size(); ++stage) {
             const std::size_t form = level.forms[stage];
-            taken.push_back(addUnit(form, rewritesLoops(targets[place]) && declared[form].leavesLoops, level.interfaces[stage]));
+            taken.push_back(addUnit(form, rewritesLoops(targets[place], declared[form].loops), level.interfaces[stage]));
         }
         auto program = std::ranges::find(plan.programs, taken);
         if (program == plan.programs.end()) {
@@ -319,8 +319,9 @@ void ProgramBuilder::throwErrors(std::vector<Diagnostic> errors) {
     }
 }
 
-bool ProgramBuilder::rewritesLoops(Package::Target target) noexcept {
-    return target == Package::Target::Glsl300es || target == Package::Target::Glsl310es;
+bool ProgramBuilder::rewritesLoops(Package::Target target, const LoopRewriter::Found& loops) noexcept {
+    const bool embedded = target == Package::Target::Glsl300es || target == Package::Target::Glsl310es;
+    return embedded ? loops.leaves : target == Package::Target::Hlsl5 && loops.continuesInSwitch;
 }
 
 } // namespace haylen::shaderc

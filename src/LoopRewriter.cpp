@@ -19,22 +19,40 @@ class LoopRewriter::Scanner : public glslang::TIntermTraverser {
     }
 
     bool visitLoop(glslang::TVisit visit, glslang::TIntermLoop*) override {
-        depth += visit == glslang::EvPreVisit ? 1 : -1;
+        if (visit == glslang::EvPreVisit) {
+            switches.push_back(0);
+        } else {
+            switches.pop_back();
+        }
+        return true;
+    }
+
+    bool visitSwitch(glslang::TVisit visit, glslang::TIntermSwitch*) override {
+        if (!switches.empty()) {
+            switches.back() += visit == glslang::EvPreVisit ? 1 : -1;
+        }
         return true;
     }
 
     bool visitBranch(glslang::TVisit visit, glslang::TIntermBranch* branch) override {
-        const bool leaves = branch->getFlowOp() == glslang::EOpContinue || branch->getFlowOp() == glslang::EOpReturn;
-        found = found || (visit == glslang::EvPreVisit && depth > 0 && leaves);
+        if (visit != glslang::EvPreVisit || switches.empty()) {
+            return true;
+        }
+        const bool continues = branch->getFlowOp() == glslang::EOpContinue;
+        found.leaves = found.leaves || continues || branch->getFlowOp() == glslang::EOpReturn;
+        found.continuesInSwitch = found.continuesInSwitch || (continues && switches.back() > 0);
         return true;
     }
 
     long long largestId = 0;
-    int depth = 0;
-    bool found = false;
+    Found found;
+
+  private:
+    // The switches open in each loop around the current node.
+    std::vector<int> switches;
 };
 
-bool LoopRewriter::finds(glslang::TIntermediate& intermediate) {
+LoopRewriter::Found LoopRewriter::find(glslang::TIntermediate& intermediate) {
     Scanner scanner;
     intermediate.getTreeRoot()->traverse(&scanner);
     return scanner.found;

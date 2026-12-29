@@ -34,7 +34,7 @@ StageCompiler::Declared StageMaker::declare(const StageForm& form, const StageCo
     const StageCache::Bytes key = code.isWhole() ? describe(form, code) : StageCache::Bytes{};
     if (const std::optional<StageCache::Bytes> kept = code.isWhole() ? cache.find(StageCache::Step::Declarations, key) : std::nullopt) {
         ByteReader reader(*kept);
-        StageCompiler::Declared declared{.parsed = true, .leavesLoops = reader.readByte() != 0, .kept = true};
+        StageCompiler::Declared declared{.parsed = true, .loops = {.leaves = reader.readByte() != 0, .continuesInSwitch = reader.readByte() != 0}, .kept = true};
         declared.declarations = DeclarationCodec::read(reader);
         return declared;
     }
@@ -43,7 +43,8 @@ StageCompiler::Declared StageMaker::declare(const StageForm& form, const StageCo
     StageCompiler::Declared declared = StageCompiler::declare(source, text, form, sourceMap, predict, compiled);
     if (code.isWhole() && declared.parsed && declared.errors.empty()) {
         ByteWriter kept;
-        kept.writeByte(declared.leavesLoops ? 1 : 0);
+        kept.writeByte(declared.loops.leaves ? 1 : 0);
+        kept.writeByte(declared.loops.continuesInSwitch ? 1 : 0);
         DeclarationCodec::write(kept, declared.declarations);
         cache.keep(StageCache::Step::Declarations, key, kept.getBytes());
     }

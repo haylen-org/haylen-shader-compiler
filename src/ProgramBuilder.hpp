@@ -10,6 +10,7 @@
 
 #include "CompileJob.hpp"
 #include "LayoutPool.hpp"
+#include "LoopRewriter.hpp"
 #include "ShaderSource.hpp"
 #include "StageCode.hpp"
 #include "StageCompiler.hpp"
@@ -113,7 +114,7 @@ class ProgramBuilder {
     [[nodiscard]] Pooled add(const StageForm& form, const StageCode& code, StageMaker::Made made);
     [[nodiscard]] Built join(const Plan& plan);
     static void throwErrors(std::vector<Diagnostic> errors);
-    [[nodiscard]] static bool rewritesLoops(Package::Target target) noexcept;
+    [[nodiscard]] static bool rewritesLoops(Package::Target target, const LoopRewriter::Found& loops) noexcept;
 };
 
 } // namespace haylen::shaderc

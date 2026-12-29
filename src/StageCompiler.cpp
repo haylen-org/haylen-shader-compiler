@@ -92,7 +92,7 @@ StageCompiler::Declared StageCompiler::declare(const ShaderSource& source, const
     if (!declared.parsed) {
         return declared;
     }
-    declared.leavesLoops = LoopRewriter::finds(*shader->getIntermediate());
+    declared.loops = LoopRewriter::find(*shader->getIntermediate());
     declared.declarations = DeclarationReader::read(*shader->getIntermediate(), stage, source, declared.errors);
 
     const std::optional<Interface> assigned = declared.errors.empty() ? predict(declared) : std::nullopt;

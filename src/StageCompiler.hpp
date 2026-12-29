@@ -12,6 +12,7 @@
 #include <spirv-tools/libspirv.h>
 
 #include "Declarations.hpp"
+#include "LoopRewriter.hpp"
 #include "ShaderSource.hpp"
 #include "StageCode.hpp"
 #include "StageForm.hpp"
@@ -28,12 +29,12 @@ namespace haylen::shaderc {
 // Compiles the stages of a source into SPIR-V with glslang, one form of a stage at a time: `preprocess` gives the code of a form, `declare` tells what it declares, which `ProgramLinker` joins with the other stage of its program, and `compile` writes the SPIR-V of a form with the interface that the link gives it. The lines of the SPIR-V are the numbers of `StageText`.
 class StageCompiler {
   public:
-    // What a form of a stage declares, whether it holds a "continue" or a "return" inside a loop, and the errors of its code. A stage that does not parse declares nothing. The declarations that the stage cache kept name no places, since a change that they survive may have moved them.
+    // What a form of a stage declares, what its loops hold, and the errors of its code. A stage that does not parse declares nothing. The declarations that the stage cache kept name no places, since a change that they survive may have moved them.
     struct Declared {
         Declarations declarations;
         std::vector<Diagnostic> errors;
         bool parsed = false;
-        bool leavesLoops = false;
+        LoopRewriter::Found loops;
         bool kept = false;
     };
 

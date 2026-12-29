@@ -18,11 +18,16 @@ class TVariable;
 
 namespace haylen::shaderc {
 
-// Rewrites every "continue" and every "return" inside a loop of a stage into flags and "break" statements with the same meaning, for the targets of OpenGL ES, whose compilers on some devices compile those forms wrong. The tree keeps its meaning, so the stage compiles from the source as it is written.
+// Rewrites every "continue" and every "return" inside a loop of a stage into flags and "break" statements with the same meaning, for the targets of OpenGL ES, whose compilers on some devices compile those forms wrong, and for HLSL of shader model 5.0, whose compiler refuses a "continue" inside a "switch". The tree keeps its meaning, so the stage compiles from the source as it is written.
 class LoopRewriter {
   public:
-    // Tells whether the tree of a stage holds a "continue" or a "return" inside a loop.
-    [[nodiscard]] static bool finds(glslang::TIntermediate& intermediate);
+    // What the loops of a stage hold: a "continue" or a "return", and a "continue" that stands in a "switch" of its loop.
+    struct Found {
+        bool leaves = false;
+        bool continuesInSwitch = false;
+    };
+
+    [[nodiscard]] static Found find(glslang::TIntermediate& intermediate);
 
     // Rewrites the tree of a stage, whose shader has to own the pool of memory of the thread, as it does right after it parsed.
     static void rewrite(glslang::TIntermediate& intermediate);

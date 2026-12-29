@@ -99,9 +99,9 @@ void StageCache::noteUse(std::uint64_t hash) const {
     usedEntries.insert(hash);
 }
 
-void StageCache::shrink(std::uintmax_t size) const {
+std::uintmax_t StageCache::shrink(std::uintmax_t size) const {
     if (!folder) {
-        return;
+        return 0;
     }
 
     // Another compilation may remove an entry while this one lists it, which then takes no room.
@@ -118,18 +118,20 @@ void StageCache::shrink(std::uintmax_t size) const {
         }
     }
     if (total <= size) {
-        return;
+        return total;
     }
 
     // The folder goes down to four fifths of its size, so the next compilations do not remove entries one by one.
+    const std::filesystem::file_time_type oldest = std::filesystem::file_time_type::clock::now() - kKeptTime;
     std::ranges::sort(entries, {}, &Entry::used);
     for (const Entry& entry : entries) {
-        if (total <= size / 5 * 4) {
+        if (total <= size / 5 * 4 || entry.used >= oldest) {
             break;
         }
         std::filesystem::remove(entry.path, gone);
         total -= entry.size;
     }
+    return total;
 }
 
 // The key of an entry: the digest of the sources of the compiler, the step and its inputs.

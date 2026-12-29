@@ -1,3 +1,4 @@
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <sstream>
@@ -107,6 +108,21 @@ TEST_F(CommandLineTest, ReportsCompileErrors) {
 TEST_F(CommandLineTest, ReportsInputsThatCannotBeRead) {
     EXPECT_EQ(run({path("missing.glsl"), "--output", path("main.shader")}), CommandLine::kCompileFailed);
     EXPECT_EQ(err.str(), std::filesystem::path(path("missing.glsl")).generic_string() + ": error: The file cannot be read.\n");
+}
+
+TEST_F(CommandLineTest, TellsWhenTheLastDayFillsTheCache) {
+    const std::string input = folder.write("main.glsl", kSource).string();
+    const std::string used = folder.write("cache/stage", "").string();
+    const std::vector<std::string> arguments = {input, "--output", path("main.shader"), "--target", "wgsl", "--cache", path("cache"), "--cache-size", "1"};
+    EXPECT_EQ(run(arguments), CommandLine::kSuccess) << err.str();
+    EXPECT_EQ(err.str(), "");
+
+    // The file claims its size without writing a byte, and a compilation of today made it.
+    std::filesystem::resize_file(used, (std::uintmax_t{1} << 30U) + 1);
+    folder.write("main.glsl", std::string(kSource) + "@program again main_vs main_fs\n");
+    EXPECT_EQ(run(arguments), CommandLine::kSuccess) << err.str();
+    EXPECT_EQ(err.str(), std::format("haylen-shaderc: The cache folder \"{}\" takes 2 GiB, more than its 1 GiB, because the compilations of the last day used all of it. Give it more room with \"--cache-size\".\n", std::filesystem::path(path("cache")).generic_string()));
+    EXPECT_TRUE(std::filesystem::exists(used));
 }
 
 TEST_F(CommandLineTest, RejectsWrongArguments) {

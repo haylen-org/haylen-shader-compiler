@@ -32,8 +32,9 @@ int CommandLine::run(std::span<const std::string_view> arguments, std::ostream& 
 
     try {
         const Compiler compiler;
-        const Compiler::Options& options = parsed.arguments->options;
-        const std::vector<std::uint8_t> package = parsed.arguments->hlslBytecode ? compiler.addBytecode({.input = options.input, .cache = options.cache, .cacheSize = options.cacheSize, .fastCompression = options.fastCompression, .threads = options.threads}) : compiler.compilePackage(options);
+        Compiler::Options options = parsed.arguments->options;
+        options.cacheOverflowed = [&options, &err](std::uintmax_t bytes) { err << describeOverflow(options, bytes) << '\n'; };
+        const std::vector<std::uint8_t> package = parsed.arguments->hlslBytecode ? compiler.addBytecode({.input = options.input, .cache = options.cache, .cacheSize = options.cacheSize, .cacheOverflowed = options.cacheOverflowed, .fastCompression = options.fastCompression, .threads = options.threads}) : compiler.compilePackage(options);
         PackageWriter::save(package, parsed.arguments->output);
     } catch (const std::invalid_argument& error) {
         err << "haylen-shaderc: error: " << error.what() << "\nRun \"haylen-shaderc --help\" to see how to use it.\n";
@@ -177,6 +178,13 @@ std::optional<std::uintmax_t> CommandLine::parseCacheSize(std::string_view value
     return gibibytes << 30U;
 }
 
+// The size rounds up, so it never reads as the size that the folder keeps.
+std::string CommandLine::describeOverflow(const Compiler::Options& options, std::uintmax_t bytes) {
+    const std::uintmax_t gibibyte = std::uintmax_t{1} << 30U;
+    const std::uintmax_t size = bytes / gibibyte + (bytes % gibibyte == 0 ? 0 : 1);
+    return std::format("haylen-shaderc: The cache folder \"{}\" takes {} GiB, more than its {} GiB, because the compilations of the last day used all of it. Give it more room with \"--cache-size\".", PathText::of(*options.cache), size, options.cacheSize / gibibyte);
+}
+
 std::optional<std::string> CommandLine::parseMetalLibrary(std::string_view value, Compiler::MetalLibrary& library) {
     // A Metal library reads "target=sdk,triple".
     const std::size_t equals = value.find('=');
@@ -213,7 +221,7 @@ Options:
   --include <folder>            A folder where "@include" looks for files after the folder of the file that includes them. Repeat it for more folders, which it searches in order.
   --target <name>               Compiles for this target. Repeat it for more targets. Without it, every target compiles.
   --cache <folder>              A folder that keeps each stage as it compiles, so the next compilations compile only the stages that a change reaches. Any number of compilations share it at once, and it lets go of the stages that no compilation used for the longest time.
-  --cache-size <GiB>            The size in GiB that the folder of "--cache" keeps at most, 5 without it.
+  --cache-size <GiB>            The size in GiB that the folder of "--cache" keeps, 5 without it. What was used within the last day stays in any case.
   --fast-compression            Writes the package in less time and about a sixth larger, for a build of every day that does not ship.
   --hlsl-bytecode               Reads a package that was compiled before instead of a source and stores the bytecode of every source of the target "hlsl5" next to it, which the shader compiler of Windows makes, so Direct3D 11 compiles no HLSL. It runs only on Windows.
   --metal-library <target>=<sdk>,<triple>

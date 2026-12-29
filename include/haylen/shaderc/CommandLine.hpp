@@ -39,6 +39,7 @@ class CommandLine {
 
     [[nodiscard]] static Parsed parse(std::span<const std::string_view> arguments);
     [[nodiscard]] static std::optional<std::uintmax_t> parseCacheSize(std::string_view value);
+    [[nodiscard]] static std::string describeOverflow(const Compiler::Options& options, std::uintmax_t bytes);
     [[nodiscard]] static std::optional<std::string> parseMetalLibrary(std::string_view value, Compiler::MetalLibrary& library);
     [[nodiscard]] static std::string targetList();
     [[nodiscard]] static std::string usage();

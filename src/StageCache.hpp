@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -43,11 +44,12 @@ class StageCache {
     // Keeps a package for its inputs, with the names of the entries that this cache found or kept so far, which the package was made from. Throws `std::runtime_error` when the entry cannot be written.
     void keepPackage(std::span<const std::uint8_t> inputs, const Bytes& package) const;
 
-    // Removes the entries that no compilation used for the longest time once the folder holds more than the size given.
-    void shrink(std::uintmax_t size) const;
+    // Removes the entries that no compilation used for the longest time once the folder holds more than the size given, and returns the bytes that it still holds. An entry that was used within the last day stays, so compilations at the same time never remove the entries of each other, and the folder holds more than the size while those alone take more.
+    [[nodiscard]] std::uintmax_t shrink(std::uintmax_t size) const;
 
   private:
     static constexpr int kCompressionLevel = 1;
+    static constexpr std::chrono::hours kKeptTime{24};
     static constexpr std::uint64_t kHashOffset = 14695981039346656037ULL;
     static constexpr std::uint64_t kHashPrime = 1099511628211ULL;
 

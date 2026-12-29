@@ -64,6 +64,16 @@ void main() {
         return entries;
     }
 
+    // Dates the last use of every entry back by the time given and returns the bytes that the entries take.
+    std::uintmax_t age(std::chrono::hours time) const {
+        std::uintmax_t size = 0;
+        for (const auto& [path, bytes] : list()) {
+            std::filesystem::last_write_time(path, std::filesystem::file_time_type::clock::now() - time);
+            size += bytes.size();
+        }
+        return size;
+    }
+
     static StageCache::Bytes bytesOf(std::string_view text) {
         return {text.begin(), text.end()};
     }
@@ -364,16 +374,12 @@ TEST_F(StageCacheTest, LetsGoOfTheEntriesThatWereNotUsedForTheLongestTime) {
     for (std::size_t entry = 0; entry < kEntries; ++entry) {
         static_cast<void>(kept.take(StageCache::Step::Dxil, bytesOf(std::to_string(entry)), [] { return bytesOf("result"); }));
     }
-    std::uintmax_t size = 0;
-    for (const auto& [path, bytes] : list()) {
-        std::filesystem::last_write_time(path, std::filesystem::file_time_type::clock::now() - std::chrono::hours(1));
-        size += bytes.size();
-    }
+    const std::uintmax_t size = age(std::chrono::hours(25));
     EXPECT_EQ(kept.take(StageCache::Step::Dxil, bytesOf("0"), refuse), bytesOf("result"));
 
-    kept.shrink(size);
+    EXPECT_EQ(kept.shrink(size), size);
     EXPECT_EQ(list().size(), kEntries);
-    kept.shrink(size / 2);
+    EXPECT_LE(kept.shrink(size / 2), size / 2);
     EXPECT_LT(list().size(), kEntries / 2);
     EXPECT_EQ(kept.take(StageCache::Step::Dxil, bytesOf("0"), refuse), bytesOf("result"));
 }
@@ -384,24 +390,38 @@ TEST_F(StageCacheTest, KeepsTheEntriesOfAPackageAsLongAsThePackage) {
     made.keepPackage(bytesOf("source"), bytesOf("package"));
     const StageCache other(cache);
     static_cast<void>(other.take(StageCache::Step::Stage, bytesOf("left"), [] { return bytesOf("stage"); }));
-    std::uintmax_t size = 0;
-    for (const auto& [path, bytes] : list()) {
-        std::filesystem::last_write_time(path, std::filesystem::file_time_type::clock::now() - std::chrono::hours(1));
-        size += bytes.size();
-    }
+    const std::uintmax_t size = age(std::chrono::hours(25));
 
     const StageCache kept(cache);
     EXPECT_EQ(kept.findPackage(bytesOf("source")), bytesOf("package"));
-    kept.shrink(size - 1);
+    EXPECT_LT(kept.shrink(size - 1), size);
     EXPECT_EQ(kept.take(StageCache::Step::Stage, bytesOf("kept"), refuse), bytesOf("stage"));
     EXPECT_FALSE(kept.find(StageCache::Step::Stage, bytesOf("left")));
 }
 
-TEST_F(StageCacheTest, KeepsAtMostTheSizeOfTheOptions) {
-    static_cast<void>(compileWith(kSource, {.targets = {Package::Target::Wgsl}}));
-    EXPECT_FALSE(list().empty());
+TEST_F(StageCacheTest, KeepsWhatTheLastDayUsedWhateverTheSizeIs) {
+    const StageCache kept(cache);
+    static_cast<void>(kept.take(StageCache::Step::Dxil, bytesOf("old"), [] { return bytesOf("result"); }));
+    static_cast<void>(age(std::chrono::hours(25)));
+    const StageCache other(cache);
+    static_cast<void>(other.take(StageCache::Step::Dxil, bytesOf("new"), [] { return bytesOf("result"); }));
 
-    static_cast<void>(compileWith(kSource, {.targets = {Package::Target::Wgsl}, .cacheSize = 1}));
+    EXPECT_GT(kept.shrink(1), 1U);
+    EXPECT_FALSE(kept.find(StageCache::Step::Dxil, bytesOf("old")));
+    EXPECT_EQ(kept.take(StageCache::Step::Dxil, bytesOf("new"), refuse), bytesOf("result"));
+}
+
+TEST_F(StageCacheTest, TrimsToTheSizeOfTheOptionsAndTellsWhatTheLastDayTakesPastIt) {
+    std::uintmax_t taken = 0;
+    const auto overflowed = [&taken](std::uintmax_t bytes) { taken = bytes; };
+    static_cast<void>(compileWith(kSource, {.targets = {Package::Target::Wgsl}, .cacheOverflowed = overflowed}));
+    EXPECT_FALSE(list().empty());
+    EXPECT_EQ(taken, 0U);
+
+    static_cast<void>(compileWith(kSource, {.targets = {Package::Target::Wgsl}, .cacheSize = 1, .cacheOverflowed = overflowed}));
+    EXPECT_EQ(taken, age(std::chrono::hours(25)));
+
+    static_cast<void>(StageCache(cache).shrink(1));
     EXPECT_TRUE(list().empty());
 }
 

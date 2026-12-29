@@ -55,7 +55,7 @@ Package Compiler::compile(const Options& options) const {
     const ShaderSource source = Preprocessor(options.includes).run(options.input);
     const StageCache cache(options.cache);
     Package package = build(options, source, MetalLibraryCompiler(options.metalLibraries, options.sourceMap), cache);
-    cache.shrink(options.cacheSize);
+    trim(cache, options.cacheSize, options.cacheOverflowed);
     return package;
 }
 
@@ -76,7 +76,7 @@ std::vector<std::uint8_t> Compiler::compilePackage(const Options& options) const
     if (!options.port) {
         cache.keepPackage(key, bytes);
     }
-    cache.shrink(options.cacheSize);
+    trim(cache, options.cacheSize, options.cacheOverflowed);
     return bytes;
 }
 
@@ -97,8 +97,15 @@ std::vector<std::uint8_t> Compiler::addBytecode(const BytecodeOptions& options) 
     bytecode.compile(package, cache, pool);
     std::vector<std::uint8_t> bytes = PackageWriter::write(package, options.fastCompression ? PackageWriter::kFastLevel : PackageWriter::kStrongLevel);
     cache.keepPackage(key.getBytes(), bytes);
-    cache.shrink(options.cacheSize);
+    trim(cache, options.cacheSize, options.cacheOverflowed);
     return bytes;
+}
+
+void Compiler::trim(const StageCache& cache, std::uintmax_t size, const std::function<void(std::uintmax_t)>& overflowed) {
+    const std::uintmax_t left = cache.shrink(size);
+    if (left > size && overflowed) {
+        overflowed(left);
+    }
 }
 
 // Everything that decides the bytes of a package: the files that were read, whose lines and comments decide nothing without a source map, the name of the package, the targets, the features that stay out, the source map, the level of the compression and the Metal toolchain.

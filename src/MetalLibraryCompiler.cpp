@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <format>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 #include "ByteWriter.hpp"
@@ -60,16 +61,37 @@ MetalLibraryCompiler::Tool MetalLibraryCompiler::findTool(const Compiler::MetalL
     const std::string compiler = ask({"xcrun", "-sdk", library.sdk, "-f", "metal"}, library, log);
     const std::string sdk = ask({"xcrun", "-sdk", library.sdk, "--show-sdk-path"}, library, log);
     const std::string build = ask({"xcrun", "-sdk", library.sdk, "--show-sdk-build-version"}, library, log);
-    Tool tool{.library = &library, .command = {compiler, "-isysroot", sdk, "-target", library.triple, "-Werror"}, .identity = ask({compiler, "--version"}, library, log) + '\n' + build};
+    std::vector<std::string> options{"-target", library.triple, "-Werror"};
 
     // A library of a source map keeps the lines of its code and the code itself, which the frame captures of Metal show.
     if (sourceMap) {
-        tool.command.insert(tool.command.end(), {"-gline-tables-only", "-frecord-sources"});
+        options.insert(options.end(), {"-gline-tables-only", "-frecord-sources"});
     }
-    for (const std::string& argument : tool.command) {
-        tool.identity += '\n' + argument;
+    // The version takes several lines, which a message would join into one.
+    static_cast<void>(ask({compiler, "--version"}, library, log));
+    Tool tool{.library = &library, .command = {compiler, "-isysroot", sdk}, .identity = withoutFolder(ToolProcess::readFile(log))};
+    tool.command.insert(tool.command.end(), options.begin(), options.end());
+    options.insert(options.begin(), {library.sdk, build});
+    for (const std::string& part : options) {
+        tool.identity += '\n' + part;
     }
     return tool;
+}
+
+// Xcode mounts its Metal toolchain in a folder with a random name, so the folder tells nothing of the compiler and two machines with the same Xcode share their libraries only without it.
+std::string MetalLibraryCompiler::withoutFolder(std::string_view version) {
+    static constexpr std::string_view kFolder = "InstalledDir:";
+    std::string kept;
+    while (!version.empty()) {
+        const std::size_t end = std::min(version.find('\n'), version.size());
+        const std::string_view line = version.substr(0, end);
+        if (!line.starts_with(kFolder)) {
+            kept += line;
+            kept += '\n';
+        }
+        version.remove_prefix(std::min(end + 1, version.size()));
+    }
+    return kept;
 }
 
 std::string MetalLibraryCompiler::ask(const std::vector<std::string>& command, const Compiler::MetalLibrary& library, const std::filesystem::path& log) {

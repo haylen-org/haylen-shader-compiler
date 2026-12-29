@@ -2,6 +2,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
+#include <regex>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -116,6 +117,27 @@ TEST_F(MetalToolchainTest, CompilesAgainForAnotherCompilerSdkOrTriple) {
             EXPECT_EQ(countRuns() - before, pass == 0 ? kStages : 0);
         }
     }
+}
+
+// Xcode mounts the toolchain in a folder of another name on every machine, so the libraries of one machine serve the others only while no folder is part of what finds them.
+TEST_F(MetalToolchainTest, TakesTheLibrariesOfTheSameToolchainInAnotherFolder) {
+    const std::filesystem::path cache = folder.getPath() / "cache";
+    const std::string triple = "air64-apple-macos12.0";
+    setVersions("compiler 1\nInstalledDir: /mnt/toolchain.first/bin", "sdk 1");
+    const auto first = build("macosx", triple, cache);
+    const std::size_t runs = countRuns();
+
+    const std::filesystem::path moved = folder.getPath() / "moved";
+    std::filesystem::copy(tools, moved);
+    ASSERT_EQ(setenv("PATH", (moved.string() + ":" + path).c_str(), 1), 0);
+    ASSERT_EQ(setenv("TOOLCHAIN", moved.c_str(), 1), 0);
+    write("moved/xcrun", std::regex_replace(std::string(kXcrun), std::regex("/sdk/"), "/other/sdk/"));
+    write("moved/version", "compiler 1\nInstalledDir: /mnt/toolchain.second/bin");
+    EXPECT_EQ(build("macosx", triple, cache), first);
+    EXPECT_EQ(ToolProcess::readFile(moved / "runs").size(), runs * std::string_view("run\n").size());
+
+    write("moved/version", "compiler 2\nInstalledDir: /mnt/toolchain.second/bin");
+    EXPECT_NE(build("macosx", triple, cache), first);
 }
 
 TEST_F(MetalToolchainTest, AdvisesToInstallTheToolchainOnlyWhereItIsMissing) {

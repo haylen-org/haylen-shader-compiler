@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "StageCache.hpp"
@@ -20,7 +21,7 @@ class MetalLibraryCompiler {
     // Finds the Metal compiler of each library of the list, whose libraries keep the lines and the code of their source when `sourceMap` asks for them. Throws `std::runtime_error` with the output of the toolchain when it lacks one.
     MetalLibraryCompiler(std::span<const Compiler::MetalLibrary> libraries, bool sourceMap);
 
-    // What the libraries depend on besides the code: the versions of the compilers and of the SDKs, with their arguments.
+    // What the libraries depend on besides the code: the versions of the compilers and of the SDKs, with their options, but not the folders that hold them on this machine.
     [[nodiscard]] std::string getIdentity() const;
 
     // Gives every source of each target of the list its library. The stage cache keeps the libraries. Throws `std::runtime_error` with the output of the toolchain when it cannot compile one.
@@ -37,6 +38,7 @@ class MetalLibraryCompiler {
     std::vector<Tool> tools;
 
     [[nodiscard]] static Tool findTool(const Compiler::MetalLibrary& library, bool sourceMap, const std::filesystem::path& log);
+    [[nodiscard]] static std::string withoutFolder(std::string_view version);
     [[nodiscard]] static std::string ask(const std::vector<std::string>& command, const Compiler::MetalLibrary& library, const std::filesystem::path& log);
     [[nodiscard]] static StageCache::Bytes describe(const std::string& code, const Tool& tool);
     [[nodiscard]] static StageCache::Bytes build(const std::string& code, const Tool& tool, const std::filesystem::path& folder, std::size_t index);

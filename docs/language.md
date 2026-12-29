@@ -237,7 +237,7 @@ What the word does depends on the target:
 A float of 16 bits has about three decimal digits, ends at 65504 and loses what is smaller than about 0.00000006. These rules keep an image right:
 
 - Use `mediump` for colors, weights, roughness and the sums of light.
-- Leave the normal and the directions of a sharp highlight at 32 bits. The highlight lives where their dot product is almost 1, and 16 bits have few steps there, which show as rings.
+- Leave the normal and the directions of a sharp highlight at 32 bits. The highlight lives where their dot product is almost 1, and 16 bits have few steps there, so the brightness of the highlight comes out wrong.
 - Leave positions, depths, texture coordinates, times, matrices and light without a bound at 32 bits.
 - Look at the square of a small number and at a small constant that keeps a division from zero. In 16 bits `0.0001 * 0.0001` is `0.0`.
 - Compare the image with and without the word on a device that takes it, since a device with 32 bits alone shows no difference.

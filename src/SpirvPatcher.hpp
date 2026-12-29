@@ -38,6 +38,9 @@ class SpirvPatcher {
     // Returns the module without the calls whose results nothing reads of functions that write no variable but their own, end no invocation and wait for no other, which change nothing. The translators of SPIRV-Cross leave such a call out of the code they write but keep the copies of its arguments, which the compilers of the graphics APIs warn about.
     [[nodiscard]] static std::vector<std::uint32_t> removeUnreadCalls(const std::vector<std::uint32_t>& words);
 
+    // Returns the module without the global variables that the stage only writes, with their writes. The optimizer of SPIR-V keeps such a write while the stage calls a function that might read the variable, and the compilers of the graphics APIs warn about it.
+    [[nodiscard]] static std::vector<std::uint32_t> removeUnreadVariables(const std::vector<std::uint32_t>& words);
+
     // Whether an instruction changes more than its result, such as the end of the invocation, a texel of an image or a value that other invocations share.
     [[nodiscard]] static bool changesOtherInvocations(std::uint32_t opcode) noexcept;
 

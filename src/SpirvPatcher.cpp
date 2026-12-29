@@ -305,6 +305,45 @@ std::vector<std::uint32_t> SpirvPatcher::removeUnreadCalls(const std::vector<std
     return removed;
 }
 
+std::vector<std::uint32_t> SpirvPatcher::removeUnreadVariables(const std::vector<std::uint32_t>& words) {
+    std::set<std::uint32_t> unread;
+    for (std::size_t position = kHeaderWords; position < words.size(); position += words[position] >> 16) {
+        if ((words[position] & 0xFFFF) == spv::OpVariable && words[position + 3] == spv::StorageClassPrivate) {
+            unread.insert(words[position + 2]);
+        }
+    }
+
+    // Every use besides the place that a store writes keeps the variable, and so does any other literal word that equals its number.
+    for (std::size_t position = kHeaderWords; position < words.size() && !unread.empty(); position += words[position] >> 16) {
+        const std::uint32_t count = words[position] >> 16;
+        const std::uint32_t opcode = words[position] & 0xFFFF;
+        if (isAnnotation(opcode) || opcode == spv::OpLine) {
+            continue;
+        }
+
+        const std::size_t first = opcode == spv::OpVariable ? 3 : opcode == spv::OpStore ? 2 : 1;
+        for (std::size_t word = position + first; word < position + count; ++word) {
+            unread.erase(words[word]);
+        }
+    }
+    if (unread.empty()) {
+        return words;
+    }
+
+    std::vector<std::uint32_t> removed(words.begin(), words.begin() + static_cast<std::ptrdiff_t>(kHeaderWords));
+    removed.reserve(words.size());
+    for (std::size_t position = kHeaderWords; position < words.size(); position += words[position] >> 16) {
+        const std::uint32_t count = words[position] >> 16;
+        const std::uint32_t opcode = words[position] & 0xFFFF;
+        const bool variable = opcode == spv::OpVariable && unread.contains(words[position + 2]);
+        const bool use = (opcode == spv::OpStore || isAnnotation(opcode)) && count >= 2 && unread.contains(words[position + 1]);
+        if (!variable && !use) {
+            removed.insert(removed.end(), words.begin() + static_cast<std::ptrdiff_t>(position), words.begin() + static_cast<std::ptrdiff_t>(position + count));
+        }
+    }
+    return removed;
+}
+
 // The effects of every function, which take the effects of the functions it calls until no function gains one, since a module may declare a callee after its caller.
 std::map<std::uint32_t, SpirvPatcher::Effects> SpirvPatcher::findEffects(const std::vector<std::uint32_t>& words) {
     std::uint32_t glsl = 0;

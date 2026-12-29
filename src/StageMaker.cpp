@@ -180,13 +180,13 @@ void StageMaker::checkInstructions(const std::vector<std::uint32_t>& words, cons
     }
 }
 
-// The branch that the value of a constant rules out goes, with the condition itself, so the code is the one that a define would give. A value that the stage never reads, such as one that only some variants read or a vertex output that the fragment stage leaves out, would reach every target as a variable without a reader, which the compilers of the graphics APIs warn about, and so would the arguments of a call that changes nothing and whose result nothing reads. Each call that leaves can leave the arguments and the results of other calls without a reader, so the stage loses both until no call leaves. The interface of the stage stays whole, since Direct3D links the stages by it.
+// The branch that the value of a constant rules out goes, with the condition itself, so the code is the one that a define would give. A value that the stage never reads, such as one that only some variants read or a vertex output that the fragment stage leaves out, would reach every target as a variable without a reader, which the compilers of the graphics APIs warn about, and so would a global variable that the stage only writes and the arguments of a call that changes nothing and whose result nothing reads. Each one that leaves can leave other values without a reader, so the stage loses them until nothing leaves. The interface of the stage stays whole, since Direct3D links the stages by it.
 std::vector<std::uint32_t> StageMaker::trim(const std::vector<std::uint32_t>& words, bool foldsBranches) {
     std::vector<std::uint32_t> trimmed = eliminateDeadCode(words, foldsBranches);
-    std::vector<std::uint32_t> called = SpirvPatcher::removeUnreadCalls(trimmed);
-    while (called.size() != trimmed.size()) {
-        trimmed = eliminateDeadCode(called, false);
-        called = SpirvPatcher::removeUnreadCalls(trimmed);
+    std::vector<std::uint32_t> read = SpirvPatcher::removeUnreadCalls(SpirvPatcher::removeUnreadVariables(trimmed));
+    while (read.size() != trimmed.size()) {
+        trimmed = eliminateDeadCode(read, false);
+        read = SpirvPatcher::removeUnreadCalls(SpirvPatcher::removeUnreadVariables(trimmed));
     }
     return trimmed;
 }

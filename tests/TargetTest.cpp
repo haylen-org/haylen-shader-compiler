@@ -830,6 +830,59 @@ void main() {
     }
 }
 
+// A branch that "--without" leaves out can hold the only reader of a global variable, whose writes then leave too, also in a stage that still calls functions.
+TEST_F(TargetTest, GlobalVariablesThatNothingReadsLeaveWithTheirWrites) {
+    // clang-format off
+    const std::string source = R"(@constant fog HAYLEN_FOG
+@vs main_vs
+in vec2 corner;
+out vec2 place;
+void main() {
+    place = corner;
+    gl_Position = vec4(corner, 0.0, 1.0);
+}
+@end
+@fs main_fs
+layout(binding=0) uniform fog_params {
+    vec4 fog_color;
+};
+in vec2 place;
+out vec4 frag_color;
+vec2 slope = vec2(0.0);
+float total = 0.0;
+void add(float amount) {
+    total += amount * fog_color.a;
+}
+void main() {
+    slope = dFdx(place);
+    vec4 color = fog_color;
+    if (HAYLEN_FOG) {
+        color *= slope.x;
+    }
+    add(0.25);
+    add(color.r);
+    frag_color = color * total;
+}
+@end
+@program main main_vs main_fs
+@variants main [fog]
+)";
+    // clang-format on
+    const Package whole = compile(source);
+    const Package cut = compile(source, {.without = {"fog"}});
+    for (const Package::Target target : Package::kTargets) {
+        if (target == Package::Target::Dxil || target == Package::Target::Spirv) {
+            continue;
+        }
+        EXPECT_EQ(count(fragmentOf(cut, target), R"(slope|d[Ff]dx|dpdx|ddx)"), 0) << fragmentOf(cut, target);
+        const Package::Program& fogged = whole.programs.at(1);
+        EXPECT_GT(count(sourceOf(whole, std::ranges::find(fogged.targets, target, &Package::Code::target)->fragment), R"(d[Ff]dx|dpdx|ddx)"), 0) << Package::targetName(target);
+    }
+    if (TargetValidator::canValidateMetal()) {
+        EXPECT_EQ(TargetValidator::validateMetal({fragmentOf(cut, Package::Target::MslMacos)}, Package::Target::MslMacos), "");
+    }
+}
+
 // A switch gives no variant: the targets that specialize constants keep its boolean for the device, and the others hold its part with the test of the draw alone.
 TEST_F(TargetTest, SwitchesLeaveTheirPartToTheDeviceWithoutAVariant) {
     // clang-format off

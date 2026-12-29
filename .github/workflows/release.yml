@@ -106,7 +106,7 @@ jobs:
             echo "The command prints \"$printed\" as its version."
             exit 1
           fi
-          "$executable" tests/data/engine/2d/sprite.glsl --include tests/data/engine/include --output sprite.shader
+          "$executable" tests/data/shaders/sprite.glsl --include tests/data/shaders/include --output sprite.shader
           python -c "import re, struct; expected = int(re.search(r'kVersion = (\d+);', open('include/haylen/shaderc/Package.hpp').read()).group(1)); data = open('sprite.shader', 'rb').read(); magic, version, size = struct.unpack_from('<8sII', data); assert magic == b'haylensh' and version == expected and 20 + size < len(data)"
           case "${{ runner.os }}" in
             macOS)

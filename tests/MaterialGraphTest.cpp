@@ -58,7 +58,7 @@ class MaterialGraphTest : public CompilerFixture {
     static std::string writeSource(std::string_view text) {
         // clang-format off
         const auto readLibrary = [](std::string_view include) {
-            return SourceFile::read(std::filesystem::path(HAYLEN_SHADERC_TEST_DATA) / "engine" / "include" / include);
+            return SourceFile::read(std::filesystem::path(HAYLEN_SHADERC_TEST_DATA) / "shaders" / "include" / include);
         };
         // clang-format on
         return MaterialGraphWriter::write(JsonParser::parse(text, "graph.materialgraph"), "graph.materialgraph", readLibrary).text;
@@ -84,7 +84,7 @@ class MaterialGraphTest : public CompilerFixture {
 
     Package compileFor(std::string_view text, const std::vector<std::string>& without, const std::vector<Package::Target>& targets) const {
         const std::filesystem::path input = write("graph.materialgraph", text);
-        return compiler.compile({.input = input, .includes = {std::filesystem::path(HAYLEN_SHADERC_TEST_DATA) / "engine" / "include"}, .targets = targets, .without = without});
+        return compiler.compile({.input = input, .includes = {std::filesystem::path(HAYLEN_SHADERC_TEST_DATA) / "shaders" / "include"}, .targets = targets, .without = without});
     }
 
     // Compiles a graph for every kind of target but the port and checks the SPIR-V of each program, with the variants that skins, morph targets, tangents, colors and the filters of shadows multiply left out.

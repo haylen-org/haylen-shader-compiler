@@ -1,0 +1,24 @@
+{
+  "features": ["shadows"],
+  "parameters": {
+    "tint": {"type": "vec3", "color": true, "group": "Look"},
+    "rim": {"type": "float", "range": [0, 8]},
+    "stone": {"type": "texture"},
+    "bumps": {"type": "texture"}
+  },
+  "nodes": {
+    "position": {"type": "worldPosition"},
+    "grain": {"type": "noise", "inputs": {"point": {"node": "position"}}},
+    "cells": {"type": "voronoi"},
+    "color": {"type": "stochasticTiling", "texture": "stone"},
+    "tinted": {"type": "multiply", "inputs": {"a": {"node": "color", "channels": "rgb"}, "b": {"parameter": "tint"}}},
+    "covered": {"type": "mix", "inputs": {"a": {"node": "tinted"}, "b": [0.1, 0.3, 0.05], "t": {"node": "cells", "channels": "x"}}},
+    "relief": {"type": "parallax", "texture": "stone", "inputs": {"depth": 0.05}},
+    "bumped": {"type": "normalMap", "texture": "bumps", "inputs": {"uv": {"node": "relief"}, "strength": 0.5}},
+    "edge": {"type": "fresnel"},
+    "glow": {"type": "multiply", "inputs": {"a": {"node": "edge"}, "b": {"parameter": "rim"}}},
+    "swirl": {"type": "curlNoise"},
+    "lift": {"type": "multiply", "inputs": {"a": {"node": "swirl"}, "b": 0.01}},
+    "surface": {"type": "surface", "inputs": {"baseColor": {"node": "covered"}, "roughness": {"node": "grain"}, "normal": {"node": "bumped"}, "emission": {"node": "glow"}, "vertexOffset": {"node": "lift"}}}
+  }
+}

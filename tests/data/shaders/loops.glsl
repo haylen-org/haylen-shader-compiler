@@ -93,6 +93,14 @@ void main() {
         default:
             travelled *= 0.75;
         }
+        // Direct3D 11 refuses a "continue" inside a "switch", which leaves the loop around it.
+        switch (turns & 3) {
+        case 1:
+            continue;
+        default:
+            break;
+        }
+        travelled += 0.25;
     } while (turns < taken);
     frag_color = vec4(travelled, float(taken), float(find(uv)), float(turns + nearest_sphere(vec3(uv, travelled))));
 }

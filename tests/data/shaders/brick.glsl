@@ -1,6 +1,7 @@
 // A surface with a hook in each stage, which takes the variants of its library, and an attribute that it reads by name, although only some of them take it.
 @include library/color.glsl
 @include library/surface.glsl
+@switch bumpy BRICK_BUMPY
 
 @block surface_vertex
 void move_vertex(inout vec3 place, float time) {
@@ -33,6 +34,9 @@ void shade(inout Surface surface) {
     float row = mod(floor(place.y * float(rows)), 2.0);
     surface.base_color = mix(mortar.rgb, to_linear(texel.rgb), smoothstep(0.0, 0.1, fract(place.x + 0.5 * row)));
     surface.alpha = texel.a;
-    surface.roughness = roughness + bumps * row;
+    surface.roughness = roughness;
+    if (BRICK_BUMPY) {
+        surface.roughness += bumps * row;
+    }
 }
 @end

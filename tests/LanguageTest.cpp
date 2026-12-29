@@ -58,7 +58,7 @@ TEST_F(LanguageTest, AllowsCommentsAfterTags) {
 TEST_F(LanguageTest, ReportsUnknownTags) {
     const std::vector<std::string> found = errors(withProgram("@vs main_vs\n  @vertex_stage\nvoid main() {}\n@end\n@fs main_fs\nvoid main() {}\n@end\n"));
 
-    EXPECT_EQ(found, std::vector<std::string>{"shader.glsl:2:3: error: The tag \"@vertex_stage\" does not exist. The tags are \"@vs\", \"@fs\", \"@cs\", \"@block\", \"@end\", \"@include\", \"@include_block\", \"@program\", \"@feature\", \"@constant\", \"@variants\", \"@attributes\", \"@sample_type\", \"@sampler_type\", \"@property\" and \"@requires\"."});
+    EXPECT_EQ(found, std::vector<std::string>{"shader.glsl:2:3: error: The tag \"@vertex_stage\" does not exist. The tags are \"@vs\", \"@fs\", \"@cs\", \"@block\", \"@end\", \"@include\", \"@include_block\", \"@program\", \"@feature\", \"@constant\", \"@switch\", \"@variants\", \"@attributes\", \"@sample_type\", \"@sampler_type\", \"@property\" and \"@requires\"."});
 }
 
 TEST_F(LanguageTest, ReportsCodeOutsideSectionsOncePerGap) {
@@ -333,6 +333,49 @@ void main() {
         "shader.glsl:3:11: error: The constant \"HAYLEN_LIT\" of the feature \"haze\" takes a name that the feature \"lit\" already gives its variants.",
     };
     EXPECT_EQ(found, expected);
+}
+
+TEST_F(LanguageTest, ReportsSwitchesThatAreVariantsOrThatOtherNamesTake) {
+    const std::vector<std::string> found = errors(R"(@constant fog HAYLEN_FOG
+@switch detail HAYLEN_DETAIL
+@switch fog HAYLEN_THICK
+@switch detail HAYLEN_FINE
+@switch haze HAYLEN_FOG
+@switch mist
+@feature haze HAYLEN_HAZE
+@vs main_vs
+void main() {
+    gl_Position = vec4(0.0);
+}
+@end
+@fs main_fs
+out vec4 frag_color;
+void main() {
+#ifdef HAYLEN_DETAIL
+    frag_color = vec4(1.0);
+#endif
+}
+@end
+@program main main_vs main_fs
+@variants main [detail]
+)");
+
+    const std::vector<std::string> expected = {
+        "shader.glsl:3:9: error: The feature \"fog\" is already declared at line 1 of \"shader.glsl\".", "shader.glsl:4:9: error: The switch \"detail\" is already declared at line 2 of \"shader.glsl\".", "shader.glsl:6:1: error: The tag \"@switch\" takes the name of a part of the code and the name of the boolean constant that guards it, false in the programs that leave the part out, such as \"@switch detail HAYLEN_DETAIL\".", "shader.glsl:7:10: error: The switch \"haze\" is already declared at line 5 of \"shader.glsl\".", "shader.glsl:1:11: error: The constant \"HAYLEN_FOG\" of the feature \"fog\" takes a name that the switch \"haze\" already takes.", "shader.glsl:16:8: error: The constant \"HAYLEN_DETAIL\" of the switch \"detail\" is a boolean that the code reads, which the preprocessor never sees. Test it with \"if (HAYLEN_DETAIL)\".", "shader.glsl:5:9: error: The constant \"HAYLEN_FOG\" of the switch \"haze\" takes a name that the feature \"fog\" already takes.", "shader.glsl:22:1: error: The name \"detail\" is a switch, which belongs to no variant. Declare it with \"@constant\" to give it variants, or leave it out here.",
+    };
+    EXPECT_EQ(found, expected);
+}
+
+TEST_F(LanguageTest, TakesSixtyFourFeaturesAndSwitchesTogether) {
+    std::string source = "@vs main_vs\nvoid main() {\n    gl_Position = vec4(0.0);\n}\n@end\n@fs main_fs\nout vec4 frag_color;\nvoid main() {\n    frag_color = vec4(1.0);\n}\n@end\n@program main main_vs main_fs\n";
+    for (int place = 0; place < 32; ++place) {
+        source += std::format("@feature feature{} HAYLEN_FEATURE{}\n@switch part{} HAYLEN_PART{}\n", place, place, place, place);
+    }
+
+    const Package package = compile(source);
+    EXPECT_EQ(package.features.size(), 32U);
+    EXPECT_EQ(package.switches.size(), 32U);
+    EXPECT_EQ(errors(source + "@switch last HAYLEN_LAST\n"), std::vector<std::string>{"shader.glsl:77:9: error: A source declares at most 64 features and switches together."});
 }
 
 TEST_F(LanguageTest, ReportsStreamFramesThatAreNotDeclaredOrReadAsFrames) {

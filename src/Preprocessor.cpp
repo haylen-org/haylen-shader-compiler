@@ -24,7 +24,7 @@ namespace haylen::shaderc {
 
 const std::regex Preprocessor::kFrameDeclaration(R"(\s*layout\s*\(\s*binding\s*=\s*(\d{1,3})\s*,\s*chroma\s*=\s*(\d{1,3})\s*,\s*conversion\s*=\s*(\d{1,3})\s*\)\s*uniform\s+textureFrame\s+([A-Za-z_]\w*)\s*;\s*)");
 
-const std::array<std::string_view, 16> Preprocessor::kTags = {"@vs", "@fs", "@cs", "@block", "@end", "@include", "@include_block", "@program", "@feature", "@constant", "@variants", "@attributes", "@sample_type", "@sampler_type", "@property", "@requires"};
+const std::array<std::string_view, 17> Preprocessor::kTags = {"@vs", "@fs", "@cs", "@block", "@end", "@include", "@include_block", "@program", "@feature", "@constant", "@switch", "@variants", "@attributes", "@sample_type", "@sampler_type", "@property", "@requires"};
 const std::array<std::string_view, 5> Preprocessor::kAttributes = {"color", "range", "options", "unit", "group"};
 
 Preprocessor::Preprocessor(std::vector<std::filesystem::path> folders) : includes(std::move(folders)) {}
@@ -154,7 +154,7 @@ void Preprocessor::parseFile(int file, const std::filesystem::path& path, const 
         const std::string& tag = line.tag.front().text;
         const ShaderSource::Location location{file, line.number, line.tag.front().column};
         const bool opens = tag == "@vs" || tag == "@fs" || tag == "@cs" || tag == "@block";
-        const bool outside = tag == "@include" || tag == "@program" || tag == "@feature" || tag == "@constant" || tag == "@variants" || tag == "@attributes";
+        const bool outside = tag == "@include" || tag == "@program" || tag == "@feature" || tag == "@constant" || tag == "@switch" || tag == "@variants" || tag == "@attributes";
         const bool inside = tag == "@include_block" || tag == "@sample_type" || tag == "@sampler_type" || tag == "@property" || tag == "@requires";
         if (std::ranges::find(kTags, tag) == kTags.end()) {
             error(location, std::format("The tag \"{}\" does not exist. The tags are {}.", tag, Names::quoted(kTags, "and")));
@@ -188,6 +188,8 @@ void Preprocessor::parseFile(int file, const std::filesystem::path& path, const 
             addProgram(file, line);
         } else if (tag == "@feature" || tag == "@constant") {
             addFeature(file, line);
+        } else if (tag == "@switch") {
+            addSwitch(file, line);
         } else if (tag == "@variants") {
             addVariants(file, line);
         } else if (tag == "@attributes") {
@@ -316,13 +318,7 @@ void Preprocessor::addFeature(int file, const SourceFile::Line& line) {
 
     const std::string& name = line.tag[1].text;
     const ShaderSource::Location location{file, line.number, line.tag[1].column};
-    const auto existing = std::ranges::find(source.features, name, &ShaderSource::Feature::name);
-    if (existing != source.features.end()) {
-        error(location, std::format("The feature \"{}\" is already declared {}.", name, describe(existing->location)));
-        return;
-    }
-    if (source.features.size() == Package::kMaxFeatures) {
-        error(location, std::format("A source declares at most {} features, which are the bits of the keys of its variants.", Package::kMaxFeatures));
+    if (!checkFeatureName(name, location)) {
         return;
     }
 
@@ -337,23 +333,72 @@ void Preprocessor::addFeature(int file, const SourceFile::Line& line) {
     source.features.push_back(std::move(feature));
 }
 
+void Preprocessor::addSwitch(int file, const SourceFile::Line& line) {
+    if (!checkArguments(file, line, 2) || !checkName(file, line, line.tag[1]) || !checkName(file, line, line.tag[2])) {
+        return;
+    }
+    const std::string& name = line.tag[1].text;
+    const ShaderSource::Location location{file, line.number, line.tag[1].column};
+    if (checkFeatureName(name, location)) {
+        source.switches.push_back({.name = name, .constant = line.tag[2].text, .location = location});
+    }
+}
+
+// The features and the switches of a source share one set of names and the ids of their constants.
+bool Preprocessor::checkFeatureName(std::string_view name, const ShaderSource::Location& location) {
+    const auto feature = std::ranges::find(source.features, name, &ShaderSource::Feature::name);
+    if (feature != source.features.end()) {
+        error(location, std::format("The feature \"{}\" is already declared {}.", name, describe(feature->location)));
+        return false;
+    }
+    const auto part = std::ranges::find(source.switches, name, &ShaderSource::Switch::name);
+    if (part != source.switches.end()) {
+        error(location, std::format("The switch \"{}\" is already declared {}.", name, describe(part->location)));
+        return false;
+    }
+    if (source.features.size() + source.switches.size() == Package::kMaxFeatures) {
+        error(location, std::format("A source declares at most {} features and switches together.", Package::kMaxFeatures));
+        return false;
+    }
+    return true;
+}
+
+// A tag that names the features of variants never takes a switch, which gives no variant.
+std::string Preprocessor::describeMissing(const std::string& name) const {
+    if (std::ranges::find(source.switches, name, &ShaderSource::Switch::name) != source.switches.end()) {
+        return std::format("The name \"{}\" is a switch, which belongs to no variant. Declare it with \"@constant\" to give it variants, or leave it out here.", name);
+    }
+    return std::format("The feature \"{}\" is not declared. Declare it with \"@feature\", such as \"@feature {} HAYLEN_{}\".", name, name, upper(name));
+}
+
 // The name of a constant is a value of the code, so no feature defines it and the preprocessor never tests it, where it would always read it as undefined.
 void Preprocessor::checkConstants() {
+    std::vector<Constant> constants;
     for (const ShaderSource::Feature& feature : source.features) {
-        if (feature.constant.empty()) {
-            continue;
+        if (!feature.constant.empty()) {
+            constants.push_back({.name = feature.constant, .owner = std::format("feature \"{}\"", feature.name), .location = feature.location});
         }
-        for (const ShaderSource::Feature& other : source.features) {
-            const bool defines = std::ranges::find(other.defines, feature.constant) != other.defines.end();
-            if (defines || (&other != &feature && other.constant == feature.constant)) {
-                error(feature.location, std::format("The constant \"{}\" of the feature \"{}\" takes a name that the feature \"{}\" already gives its variants.", feature.constant, feature.name, other.name));
+    }
+    for (const ShaderSource::Switch& part : source.switches) {
+        constants.push_back({.name = part.constant, .owner = std::format("switch \"{}\"", part.name), .location = part.location});
+    }
+
+    for (const Constant& constant : constants) {
+        for (const ShaderSource::Feature& feature : source.features) {
+            if (std::ranges::find(feature.defines, constant.name) != feature.defines.end()) {
+                error(constant.location, std::format("The constant \"{}\" of the {} takes a name that the feature \"{}\" already gives its variants.", constant.name, constant.owner, feature.name));
+            }
+        }
+        for (const Constant& other : constants) {
+            if (&other != &constant && other.name == constant.name) {
+                error(constant.location, std::format("The constant \"{}\" of the {} takes a name that the {} already takes.", constant.name, constant.owner, other.owner));
             }
         }
         for (const Section& section : sections) {
             for (const Item& item : section.items) {
-                const std::optional<std::size_t> column = findConditionName(item.line.text, feature.constant);
+                const std::optional<std::size_t> column = findConditionName(item.line.text, constant.name);
                 if (column) {
-                    error({item.line.file, item.line.number, static_cast<int>(*column) + 1}, std::format("The constant \"{}\" of the feature \"{}\" is a boolean that the code reads, which the preprocessor never sees. Test it with \"if ({})\".", feature.constant, feature.name, feature.constant));
+                    error({item.line.file, item.line.number, static_cast<int>(*column) + 1}, std::format("The constant \"{}\" of the {} is a boolean that the code reads, which the preprocessor never sees. Test it with \"if ({})\".", constant.name, constant.owner, constant.name));
                 }
             }
         }
@@ -412,7 +457,7 @@ void Preprocessor::resolveVariants() {
                 for (const std::string& name : alternative) {
                     const auto found = std::ranges::find(source.features, name, &ShaderSource::Feature::name);
                     if (found == source.features.end()) {
-                        error(tag.location, std::format("The feature \"{}\" is not declared. Declare it with \"@feature\", such as \"@feature {} HAYLEN_{}\".", name, name, upper(name)));
+                        error(tag.location, describeMissing(name));
                         resolved = false;
                         continue;
                     }
@@ -456,7 +501,7 @@ void Preprocessor::resolveAttributes() {
     for (const auto& [name, location] : attributesTag->features) {
         const auto found = std::ranges::find(source.features, name, &ShaderSource::Feature::name);
         if (found == source.features.end()) {
-            error(location, std::format("The feature \"{}\" is not declared. Declare it with \"@feature\", such as \"@feature {} HAYLEN_{}\".", name, name, upper(name)));
+            error(location, describeMissing(name));
             continue;
         }
         source.attributes.features |= std::uint64_t{1} << (found - source.features.begin());
@@ -519,7 +564,7 @@ void Preprocessor::resolveRequirementFeatures() {
             }
             const auto found = std::ranges::find(source.features, tag.feature, &ShaderSource::Feature::name);
             if (found == source.features.end()) {
-                error(tag.featureLocation, std::format("The feature \"{}\" is not declared. Declare it with \"@feature\", such as \"@feature {} HAYLEN_{}\".", tag.feature, tag.feature, upper(tag.feature)));
+                error(tag.featureLocation, describeMissing(tag.feature));
                 continue;
             }
             tag.featureBit = std::uint64_t{1} << static_cast<std::size_t>(found - source.features.begin());
@@ -1000,6 +1045,9 @@ std::string_view Preprocessor::usageOf(std::string_view tag) noexcept {
     }
     if (tag == "@constant") {
         return "The tag \"@constant\" takes the name of a feature and the name of the boolean constant that the code reads, true in the variants that take the feature, such as \"@constant fog HAYLEN_FOG\".";
+    }
+    if (tag == "@switch") {
+        return "The tag \"@switch\" takes the name of a part of the code and the name of the boolean constant that guards it, false in the programs that leave the part out, such as \"@switch detail HAYLEN_DETAIL\".";
     }
     if (tag == "@variants") {
         return "The tag \"@variants\" takes a program, or \"*\" for every program without variants of its own, and the groups of features of its variants, such as \"@variants mesh [lit] (uv|maps)\".";

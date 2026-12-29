@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <format>
 #include <iterator>
@@ -12,6 +13,8 @@
 
 #include <gtest/gtest.h>
 
+#include "haylen/shaderc/PackageReader.hpp"
+#include "haylen/shaderc/PackageWriter.hpp"
 #include "support/CompilerFixture.hpp"
 #include "support/DxilContainer.hpp"
 #include "support/SpirvModule.hpp"
@@ -824,6 +827,73 @@ void main() {
         EXPECT_TRUE(contains(both, "0.375")) << both;
         EXPECT_FALSE(contains(both, "0.625")) << both;
         EXPECT_EQ(count(none, R"(function_constant\(|@id\(|0\.375|0\.625)"), 0) << none;
+    }
+}
+
+// A switch gives no variant: the targets that specialize constants keep its boolean for the device, and the others hold its part with the test of the draw alone.
+TEST_F(TargetTest, SwitchesLeaveTheirPartToTheDeviceWithoutAVariant) {
+    // clang-format off
+    const Package package = compile(R"(@constant fog HAYLEN_FOG
+@switch detail HAYLEN_DETAIL
+@switch tiling HAYLEN_TILING
+@vs main_vs
+in vec2 corner;
+void main() {
+    gl_Position = vec4(corner, 0.0, 1.0);
+}
+@end
+@fs main_fs
+layout(binding=0) uniform ground_params {
+    vec4 ground_color;
+    float strength;
+};
+layout(binding=0) uniform texture2D detail_map;
+layout(binding=0) uniform sampler detail_sampler;
+out vec4 frag_color;
+void main() {
+    vec4 color = ground_color;
+    if (HAYLEN_FOG) {
+        color *= 0.375;
+    }
+    if (HAYLEN_TILING) {
+        if (strength > 0.5) {
+            color *= texture(sampler2D(detail_map, detail_sampler), color.xy);
+        }
+    }
+    frag_color = color;
+}
+@end
+@program main main_vs main_fs
+@variants main [fog]
+)");
+    // clang-format on
+
+    EXPECT_EQ(package.switches, (std::vector<std::string>{"detail", "tiling"}));
+    EXPECT_EQ(PackageReader::read(PackageWriter::write(package)).switches, package.switches);
+    EXPECT_EQ(package.features.size(), 1U);
+    ASSERT_EQ(package.programs.size(), 2U);
+    EXPECT_EQ(std::countr_zero(Package::switchBit(1)), 62);
+    for (const Package::Code& code : package.programs[0].targets) {
+        ASSERT_TRUE(code.layout);
+        EXPECT_EQ(code.layout->textures.size(), 1U) << Package::targetName(code.target);
+    }
+
+    const std::string metal = fragmentOf(package, Package::Target::MslMacos);
+    const std::string wgsl = fragmentOf(package, Package::Target::Wgsl);
+    EXPECT_TRUE(contains(metal, "[[function_constant(62)]]")) << metal;
+    EXPECT_EQ(count(metal, R"(function_constant\()"), 2) << metal;
+    EXPECT_EQ(count(wgsl, R"(@id\(62\) override \w+ ?: ?bool)"), 1) << wgsl;
+    EXPECT_EQ(count(wgsl, R"(@id\()"), 2) << wgsl;
+    EXPECT_EQ(TargetValidator::validateWgsl(wgsl), "");
+    EXPECT_EQ(TargetValidator::validateSpirv(fragmentOf(package, Package::Target::Spirv)), "");
+    if (TargetValidator::canValidateMetal()) {
+        EXPECT_EQ(TargetValidator::validateMetal({metal}, Package::Target::MslMacos), "");
+    }
+    for (const Package::Target target : {Package::Target::Hlsl5, Package::Target::Glsl430, Package::Target::Glsl300es, Package::Target::Glsl310es}) {
+        const std::string code = fragmentOf(package, target);
+        EXPECT_FALSE(contains(code, "HAYLEN_TILING")) << code;
+        EXPECT_EQ(count(code, R"(\bif\b)"), 1) << code;
+        EXPECT_TRUE(contains(code, "detail_map")) << code;
     }
 }
 

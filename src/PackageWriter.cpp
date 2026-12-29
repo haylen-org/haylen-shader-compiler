@@ -132,6 +132,10 @@ std::vector<std::uint8_t> PackageWriter::write(const Package& package, int level
         }
         index.writeString(feature.constant);
     }
+    index.writeCount(package.switches.size(), 1);
+    for (const std::string& name : package.switches) {
+        index.writeString(name);
+    }
 
     // A property keeps its color and range in the bits of a byte, the numbers of its range only when it has one.
     index.writeCount(package.properties.size(), 2);

@@ -151,6 +151,11 @@ struct Package {
         std::string constant;
     };
 
+    // The bit of a switch in the masks of the constants, whose place is the id of its constant. The switches count down from the last bit, so they never meet the features, which count up from the first.
+    [[nodiscard]] static constexpr std::uint64_t switchBit(std::size_t place) noexcept {
+        return std::uint64_t{1} << (kMaxFeatures - 1 - place);
+    }
+
     // What a `@property` tag says about a member of a uniform block or a texture for the inspectors and editors of materials: whether a vector is a color, the range of the numbers of a member, the names of the values of an integer, the unit of the numbers of a member and the group that the property shows in, each empty when the tag leaves it out.
     struct Property {
         struct Range {
@@ -251,7 +256,7 @@ struct Package {
 
     // The first bytes of every package, and the version of the format, which grows with every change that an older reader cannot read.
     static constexpr std::array<char, 8> kMagic = {'h', 'a', 'y', 'l', 'e', 'n', 's', 'h'};
-    static constexpr std::uint32_t kVersion = 18;
+    static constexpr std::uint32_t kVersion = 19;
     static constexpr std::size_t kMaxFeatures = 64;
     static constexpr int kBlockSlots = 8;
     static constexpr int kStorageSlots = 8;
@@ -275,6 +280,9 @@ struct Package {
 
     std::string name;
     std::vector<Feature> features;
+
+    // The names of the switches of the source, the parts of its code that a device leaves out of a program as it makes it, in the targets that `specializes` names. Every other target holds the code with every part. The package has at most `kMaxFeatures` features and switches together.
+    std::vector<std::string> switches;
     std::vector<Property> properties;
 
     // The bits of the features that the "@variants" lines of its own programs name, also of those whose variants the command left out, and of the attributes that its code reads although no variant takes them, so a renderer tells an attribute of the mesh that the source needs from one that it never looks at.

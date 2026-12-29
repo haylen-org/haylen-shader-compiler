@@ -2,7 +2,7 @@
 
 A Haylen shader package, a `.shader` file, holds everything a renderer needs to make the programs of one shader source on any graphics API: the features of its variants, the properties that describe its members and textures for the tools of materials, the code of every stage for every target, the reflection of every program for every target and the binding of every resource for every target. The command `haylen-shaderc` writes it from a source of [the Haylen shader language](language.md).
 
-The package is binary. A header comes first, then the index of the package, which a renderer reads once, and then the chunks of code, which a renderer decodes only when it makes a program whose code they hold. The index and every chunk are compressed with [zstd](https://facebook.github.io/zstd/) on their own, the chunks of a large target with a dictionary of its own, so a renderer reads the reflection of every program without decoding any code, and decodes the code of one program with the dictionary of its target without decoding the rest of the package. The index holds every distinct reflection, every distinct part of the reflections and every distinct interface of a target once, which the variants of a program and the targets share. The format version that this guide describes is 18. The same source and the same options always give the same bytes, so packages can be compared and cached by their contents.
+The package is binary. A header comes first, then the index of the package, which a renderer reads once, and then the chunks of code, which a renderer decodes only when it makes a program whose code they hold. The index and every chunk are compressed with [zstd](https://facebook.github.io/zstd/) on their own, the chunks of a large target with a dictionary of its own, so a renderer reads the reflection of every program without decoding any code, and decodes the code of one program with the dictionary of its target without decoding the rest of the package. The index holds every distinct reflection, every distinct part of the reflections and every distinct interface of a target once, which the variants of a program and the targets share. The format version that this guide describes is 19. The same source and the same options always give the same bytes, so packages can be compared and cached by their contents.
 
 ## Numbers and strings
 
@@ -13,7 +13,7 @@ Every number is an unsigned integer in little-endian order: `u8` takes one byte,
 | Offset | Field | Type | Meaning |
 | --- | --- | --- | --- |
 | 0 | `magic` | 8 bytes | Always the ASCII text `haylensh`. |
-| 8 | `version` | u32 | The version of the format, 17. |
+| 8 | `version` | u32 | The version of the format, 19. |
 | 12 | `indexSize` | u32 | The size of the compressed index in bytes. |
 | 16 | `indexLength` | u32 | The size of the index once it is decompressed. |
 | 20 | `index` | `indexSize` bytes | The index, one zstd frame. |
@@ -59,9 +59,15 @@ A reader checks every count, offset, size and number of a table against what it 
 | `defines` | u8 count of strings | The names that a variant with the feature defines for the preprocessor, none for a feature of `@constant`. |
 | `constant` | string | The name of the boolean constant of a feature of `@constant`, which the code reads, or empty for a feature of defines. |
 
-The place of a feature in the list is its bit in the keys of the programs: the first feature is the bit 1, the second the bit 2, the third the bit 4, and so on. A source declares at most 64 features.
+The place of a feature in the list is its bit in the keys of the programs: the first feature is the bit 1, the second the bit 2, the third the bit 4, and so on. A source declares at most 64 features and switches together.
 
 The code of the targets `msl-macos`, `msl-ios`, `msl-ios-simulator`, `wgsl` and `spirv` keeps every constant that a variant of the package takes as a specialization constant whose id is the place of its feature in the list, from 0: a function constant of Metal at that index, an override of WGSL with that id and a specialization constant of SPIR-V with that constant id, each `false` unless a device sets it. A device that makes a program of one of these targets sets each constant to the bit of its feature in the key of the program, so the variants that differ only in constants share one code. The code of the other targets holds the values of its variant, and the code of `port` keeps the constants of the target that the shader tool of the port reads.
+
+### Switches
+
+The index holds a u8 count of strings, the names of the switches of `@switch` in the order of the source.
+
+The place of a switch in the list gives the id of its constant, which counts down from 63: the first switch has the id 63, the second 62, and so on, so the ids never meet those of the features. The code of `msl-macos`, `msl-ios`, `msl-ios-simulator`, `wgsl` and `spirv` keeps each switch that a stage reads as a specialization constant with that id, `false` unless a device sets it. A device sets the constant of every switch to `true`, besides those whose part it leaves out of the program. The code of the other targets holds every part, and the code of `port` keeps the constants of the target that the shader tool of the port reads.
 
 ### Properties
 

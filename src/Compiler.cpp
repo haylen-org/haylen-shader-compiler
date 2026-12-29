@@ -377,6 +377,9 @@ Package Compiler::assemble(const ShaderSource& source, const std::filesystem::pa
     for (const ShaderSource::Feature& feature : source.features) {
         package.features.push_back({.name = feature.name, .defines = feature.defines, .constant = feature.constant});
     }
+    for (const ShaderSource::Switch& part : source.switches) {
+        package.switches.push_back(part.name);
+    }
     package.properties = source.properties;
     package.graphFeatures = source.graphFeatures;
 

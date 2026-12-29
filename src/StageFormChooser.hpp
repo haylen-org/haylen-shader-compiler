@@ -22,7 +22,7 @@ class StageFormChooser {
     [[nodiscard]] StageForm choose(std::size_t stage, std::uint64_t key, Package::Target target) const;
 
   private:
-    // The bits of the features whose defines the code of a stage names, those whose constants it names, and whether it names `HAYLEN_STORAGE_BUFFERS`.
+    // The bits of the features whose defines the code of a stage names, those of the features and the switches whose constants it names, and whether it names `HAYLEN_STORAGE_BUFFERS`.
     struct Names {
         std::uint64_t defines = 0;
         std::uint64_t constants = 0;
@@ -31,9 +31,10 @@ class StageFormChooser {
 
     const ShaderSource& source;
     std::uint64_t varying;
+    std::uint64_t switches = 0;
     std::vector<Names> names;
 
-    [[nodiscard]] static Names findNames(const ShaderSource::Stage& stage, const std::vector<ShaderSource::Feature>& features);
+    [[nodiscard]] Names findNames(const ShaderSource::Stage& stage) const;
     [[nodiscard]] static bool hasWord(const std::vector<std::string>& code, std::string_view word);
 };
 

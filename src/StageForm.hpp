@@ -8,7 +8,7 @@
 
 namespace haylen::shaderc {
 
-// Everything that a stage of the source compiles with, so the variants and the targets that give a stage the same form share its compilation: the bits of the features whose defines or constants its code names, the bits of the constants that it keeps as specialization constants, whose values `features` leaves out, the bits of its requirements, whether it compiles with `HAYLEN_STORAGE_BUFFERS` and with every "continue" and "return" inside a loop rewritten, and the form of its stream frames.
+// Everything that a stage of the source compiles with, so the variants and the targets that give a stage the same form share its compilation: the bits of the features whose defines or constants its code names, the bits of the constants of features and of switches that it keeps as specialization constants, whose values `features` leaves out, the bits of its requirements, whether it compiles with `HAYLEN_STORAGE_BUFFERS` and with every "continue" and "return" inside a loop rewritten, and the form of its stream frames.
 struct StageForm {
     std::size_t stage = 0;
     std::uint64_t features = 0;

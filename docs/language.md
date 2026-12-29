@@ -72,6 +72,7 @@ The language has these tags, and any other word that starts with `@` at the star
 | `@program <name> <compute stage>` | Outside sections | Makes a compute program of a compute stage. |
 | `@feature <name> <define>...` | Outside sections | Declares a feature of variants and the defines it compiles with. |
 | `@constant <name> <constant>` | Outside sections | Declares a feature of variants and the boolean constant that the code reads, true in the variants that take it. |
+| `@switch <name> <constant>` | Outside sections | Declares a part of the code that a device leaves out of a program as it makes it, and the boolean constant that guards the part. |
 | `@variants <program> <group>...` | Outside sections | Declares the variants of a program, or with `*` of every program without variants of its own. |
 | `@attributes <feature>...` | Outside sections | Names the features of the attributes that a mesh may lack, once for all the files of a source. |
 | `@sample_type <texture> <type>` | Inside a section | Sets the sample type of a texture. |
@@ -515,7 +516,7 @@ A property goes inside a stage or a block, like the tags of the types of texture
 
 A variant compiles a program once more with some names defined for the C preprocessor. The source declares its variants itself, with features and groups of features, so every variant has a deterministic name and key, and no build script lists them.
 
-A feature is a name for a set of defines, which `@feature` declares with the name and the defines, each defined as `1`. A source declares at most 64 features, and the place of each one in the order of the declarations is its bit in the key of a variant. Files that `@include` reads declare features too, at the place of their `@include`, so a library such as a material library keeps its features with its code.
+A feature is a name for a set of defines, which `@feature` declares with the name and the defines, each defined as `1`. A source declares at most 64 features and switches together, and the place of each feature in the order of the declarations is its bit in the key of a variant. Files that `@include` reads declare features too, at the place of their `@include`, so a library such as a material library keeps its features with its code.
 
 ```glsl
 @feature batch HAYLEN_BATCH
@@ -592,6 +593,34 @@ void main() {
 ```
 
 The targets that specialize constants, `msl-macos`, `msl-ios`, `msl-ios-simulator`, `wgsl` and `spirv`, compile the boolean as a specialization constant, a function constant of Metal, an override of WGSL or a specialization constant of SPIR-V, whose id is the place of the feature among the features of the source, from 0, so the variants that differ only in constants share one code, which the device specializes when it makes the program of a variant, as [the package format](format.md#features) describes. A constant that no variant of the package takes, such as one that `--without` leaves out, is `false` in every program, so these targets compile its value too. The other targets compile the value of each variant into its code. Where the value compiles, the code leaves out the branch that never runs, with the functions and the tables that only this branch uses. Both forms cost nothing at run time on any target. Write a constant alone in its condition, and put any other test in an `if` inside it, such as `if (HAYLEN_FOG) { if (fog_mode.x > 0.5) { ... } }`, because a condition that joins a constant with a value of the draw keeps its branch in the code. The name of a constant is no define, so the preprocessor never sees it, and a directive such as `#ifdef HAYLEN_FOG` is an error, as is a name that a define of a feature or another constant already takes.
+
+### Switches
+
+A switch is a part of the code that a program can do without, such as a detail layer that the options of a material turn off. On a modest GPU, code that never runs still costs time, because the program keeps registers for it. A feature would leave the part out, but it doubles the variants of the source. A switch adds no variant and no key. The tag `@switch` declares it with its name and the name of a boolean that guards the part:
+
+```glsl
+@switch detail HAYLEN_DETAIL
+
+@fs ground_fs
+// ...
+void main() {
+    vec3 color = ground_color(uv);
+    if (HAYLEN_DETAIL) {
+        if (detail_strength > 0.0) {
+            color *= detail_color(uv * detail_scale);
+        }
+    }
+    frag_color = vec4(color, 1.0);
+}
+@end
+```
+
+The targets that specialize constants compile the boolean as a specialization constant, so the device decides about each part as it makes the program, and the compiler of the graphics API removes a part that is off. The other targets always hold the code with every part. So the image must be the same with the part and without it: a program turns a switch off only where the values of the draw already keep the part from changing anything, and the code inside the switch tests those values itself, as `detail_strength` does above.
+
+- The package lists the names of its switches, and [the package format](format.md#switches) gives the id of each constant.
+- A switch belongs to no variant, so `@variants`, `@attributes` and `--without` do not take it. Its name and its constant are taken like those of a feature.
+- Write the constant alone in its condition, as for `@constant`. The preprocessor never sees it, so a directive such as `#ifdef HAYLEN_DETAIL` is an error.
+- What only the part reads, such as a texture, stays in the reflection of the program, so a renderer binds the same resources with the part and without it.
 
 ## Targets
 

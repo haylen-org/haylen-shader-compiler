@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <map>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "FrameLowering.hpp"
@@ -35,6 +36,7 @@ class StageText {
     [[nodiscard]] static std::string render(const ShaderSource::Stage& stage, FrameLowering::Form frames);
     [[nodiscard]] static std::string lineOf(const ShaderSource::Stage& stage, std::size_t index, FrameLowering::Form frames);
     [[nodiscard]] std::string makeConstants(const StageForm& form) const;
+    [[nodiscard]] static std::string specialize(int id, std::string_view name);
 };
 
 } // namespace haylen::shaderc

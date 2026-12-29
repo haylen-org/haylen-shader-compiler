@@ -123,6 +123,7 @@ void main() {
             }
             static_cast<void>(index.readString());
         }
+        EXPECT_EQ(index.readByte(), 0) << "The source declares no switch.";
 
         const std::uint16_t properties = index.readShort();
         for (std::uint16_t property = 0; property < properties; ++property) {

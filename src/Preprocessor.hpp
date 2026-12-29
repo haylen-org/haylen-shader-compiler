@@ -74,11 +74,18 @@ class Preprocessor {
         std::vector<std::pair<std::string, ShaderSource::Location>> features;
     };
 
+    // The boolean constant of a feature or a switch, with the words that name its owner in a message.
+    struct Constant {
+        std::string name;
+        std::string owner;
+        ShaderSource::Location location;
+    };
+
     static constexpr std::string_view kGraphExtension = ".materialgraph";
     static constexpr std::string_view kRequirementFeature = "feature=";
     static constexpr std::string_view kFrameUsage = "A stream frame is declared on a line of its own with the slots of its texture, of the texture of its chroma and of its conversion block, such as \"layout(binding = 4, chroma = 5, conversion = 3) uniform textureFrame video;\".";
     static const std::regex kFrameDeclaration;
-    static const std::array<std::string_view, 16> kTags;
+    static const std::array<std::string_view, 17> kTags;
     static const std::array<std::string_view, 5> kAttributes;
 
     std::vector<std::filesystem::path> includes;
@@ -99,6 +106,8 @@ class Preprocessor {
     void includeFile(int file, const std::filesystem::path& from, const SourceFile::Line& line);
     void addProgram(int file, const SourceFile::Line& line);
     void addFeature(int file, const SourceFile::Line& line);
+    void addSwitch(int file, const SourceFile::Line& line);
+    [[nodiscard]] bool checkFeatureName(std::string_view name, const ShaderSource::Location& location);
     void addVariants(int file, const SourceFile::Line& line);
     void resolveVariants();
     void addAttributes(int file, const SourceFile::Line& line);
@@ -108,6 +117,7 @@ class Preprocessor {
     void addPropertyTag(int file, const SourceFile::Line& line, std::size_t section);
     void addRequirementTag(int file, const SourceFile::Line& line, std::size_t section);
     void resolveRequirementFeatures();
+    [[nodiscard]] std::string describeMissing(const std::string& name) const;
     void checkConstants();
     [[nodiscard]] static std::optional<std::size_t> findConditionName(std::string_view text, std::string_view name);
     bool readAttribute(const ShaderSource::Location& location, std::string_view attribute, std::string_view value, Package::Property& property);

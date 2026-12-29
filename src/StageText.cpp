@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <format>
 #include <optional>
@@ -61,6 +62,11 @@ bool StageText::compilesValues(const StageForm& form) const noexcept {
             return true;
         }
     }
+    for (std::size_t place = 0; place < source.switches.size(); ++place) {
+        if ((form.specialized & Package::switchBit(place)) == 0) {
+            return true;
+        }
+    }
     return false;
 }
 
@@ -105,7 +111,7 @@ std::string StageText::lineOf(const ShaderSource::Stage& stage, std::size_t inde
     return line;
 }
 
-// A constant is a specialization constant, whose id is the bit of its feature and which a device sets to the bit of the key of the variant, or the value of the variant, whose branches `StageMaker` folds.
+// A constant is a specialization constant, whose id is the bit of its feature and which a device sets to the bit of the key of the variant, or the value of the variant, whose branches `StageMaker` folds. The constant of a switch is a specialization constant too, or `true` in the code that holds every part.
 std::string StageText::makeConstants(const StageForm& form) const {
     std::string constants;
     for (std::size_t bit = 0; bit < source.features.size(); ++bit) {
@@ -114,13 +120,22 @@ std::string StageText::makeConstants(const StageForm& form) const {
             continue;
         }
         if ((form.specialized & (std::uint64_t{1} << bit)) != 0) {
-            constants += std::format("layout(constant_id = {}) const bool {} = false;\n", bit, name);
+            constants += specialize(static_cast<int>(bit), name);
         } else {
             const bool value = (form.features & (std::uint64_t{1} << bit)) != 0;
             constants += std::format("const bool {} = {};\n", name, value ? "true" : "false");
         }
     }
+    for (std::size_t place = 0; place < source.switches.size(); ++place) {
+        const std::uint64_t bit = Package::switchBit(place);
+        const std::string& name = source.switches[place].constant;
+        constants += (form.specialized & bit) != 0 ? specialize(std::countr_zero(bit), name) : std::format("const bool {} = true;\n", name);
+    }
     return constants;
+}
+
+std::string StageText::specialize(int id, std::string_view name) {
+    return std::format("layout(constant_id = {}) const bool {} = false;\n", id, name);
 }
 
 } // namespace haylen::shaderc

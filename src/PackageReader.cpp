@@ -39,6 +39,10 @@ Package PackageReader::read(std::span<const std::uint8_t> bytes) {
         read.constant = index.readString();
         package.features.push_back(std::move(read));
     }
+    const std::uint8_t switchCount = index.readByte();
+    for (std::uint8_t place = 0; place < switchCount; ++place) {
+        package.switches.push_back(index.readString());
+    }
 
     const std::uint16_t propertyCount = index.readShort();
     for (std::uint16_t property = 0; property < propertyCount; ++property) {

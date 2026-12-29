@@ -106,6 +106,13 @@ struct ShaderSource {
         Location location;
     };
 
+    // A part of the code that a "@switch" tag declares, with the boolean constant that guards it. The part leaves a program as the device makes it and never gives a variant.
+    struct Switch {
+        std::string name;
+        std::string constant;
+        Location location;
+    };
+
     // A group of a "@variants" tag: the alternatives it picks one of, each a list of features, whether it may pick none, and whether the names of the variants show what it picks.
     struct Group {
         std::vector<std::vector<std::size_t>> alternatives;
@@ -138,6 +145,7 @@ struct ShaderSource {
     std::vector<Stage> stages;
     std::vector<Program> programs;
     std::vector<Feature> features;
+    std::vector<Switch> switches;
     std::vector<Variants> variants;
     Attributes attributes;
 

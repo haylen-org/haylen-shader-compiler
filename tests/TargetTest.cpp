@@ -2066,6 +2066,41 @@ TEST_F(TargetTest, ABlockThatBothStagesReadTakesOneBindingInBoth) {
 }
 
 // The index of an instance is defined only for draws that start at the instance 0, so the GLSL reads it alone, without a base that a renderer or an extension would have to give.
+// GLSL ES 3.00 lacks functions that every other target has, and a driver of WebGL2 would be the first to say so.
+TEST_F(TargetTest, GlslEsReportsTheFunctionsThatItsVersionLacks) {
+    // clang-format off
+    const auto withCode = [](std::string_view code) {
+        return std::format(R"(@vs main_vs
+void main() {{
+    gl_Position = vec4(0.0);
+}}
+@end
+@fs main_fs
+layout(binding=0) uniform pack_params {{
+    vec4 color;
+}};
+out vec4 frag_color;
+void main() {{
+{}
+}}
+@end
+@program main main_vs main_fs
+)", code);
+    };
+    // clang-format on
+    const std::string packs = withCode("    frag_color = unpackUnorm4x8(packUnorm4x8(color) + 1u);");
+    EXPECT_EQ(errors(packs), std::vector<std::string>{"shader.glsl:12:33: error: The target \"glsl300es\" cannot translate the fragment stage \"main_fs\", since GLSL ES 3.00 lacks the function \"packUnorm4x8\". Write the code without it, or keep it inside \"#ifdef HAYLEN_STORAGE_BUFFERS\", which this target compiles without."});
+    EXPECT_TRUE(contains(fragmentOf(compile(packs, {.targets = {Package::Target::Glsl310es}}), Package::Target::Glsl310es), "packUnorm4x8"));
+
+    const Package guarded = compile(withCode("#ifdef HAYLEN_STORAGE_BUFFERS\n    frag_color = unpackUnorm4x8(packUnorm4x8(color) + 1u);\n#else\n    frag_color = color;\n#endif"));
+    EXPECT_FALSE(contains(fragmentOf(guarded, Package::Target::Glsl300es), "4x8"));
+    EXPECT_TRUE(contains(fragmentOf(guarded, Package::Target::Glsl310es), "packUnorm4x8"));
+
+    // A fused multiplication, which only GLSL ES 3.20 has, becomes its two operations.
+    const std::string fused = fragmentOf(compile(withCode("    frag_color = fma(color, color, color);")), Package::Target::Glsl300es);
+    EXPECT_FALSE(contains(fused, "fma")) << fused;
+}
+
 TEST_F(TargetTest, GlslReadsTheIndexOfAnInstanceWithoutABase) {
     const Package package = compile(kInstanceIndexSource);
 

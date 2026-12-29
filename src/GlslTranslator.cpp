@@ -6,6 +6,8 @@
 
 #include <spirv_glsl.hpp>
 
+#include "CodeText.hpp"
+
 namespace haylen::shaderc {
 
 void GlslTranslator::bind(Package::Code& code) {
@@ -33,6 +35,18 @@ std::uint32_t GlslTranslator::chooseVersion(const Package::Layout& layout, Packa
     }
     const bool multisampled = std::ranges::any_of(layout.textures, [](const Package::Texture& texture) { return texture.type == Package::TextureType::Texture2DMultisample; });
     return multisampled || target == Package::Target::Glsl310es ? kEmbeddedMultisampleVersion : kEmbeddedVersion;
+}
+
+void GlslTranslator::checkFunctions(const std::string& text, Package::Target target, const ShaderSource::Stage& stage, const ShaderSource& source) {
+    for (const std::string_view function : kLaterFunctions) {
+        if (!CodeText::hasWord(text, function)) {
+            continue;
+        }
+
+        const auto line = std::ranges::find_if(stage.lines, [function](const ShaderSource::Line& candidate) { return CodeText::hasWord(candidate.text, function); });
+        const ShaderSource::Location location = line == stage.lines.end() ? stage.location : ShaderSource::Location{line->file, line->number, static_cast<int>(*CodeText::findWord(line->text, function)) + 1};
+        throw CompileError(source.diagnose(location, std::format("The target \"{}\" cannot translate the {} stage \"{}\", since GLSL ES 3.00 lacks the function \"{}\". Write the code without it, or keep it inside \"#ifdef HAYLEN_STORAGE_BUFFERS\", which this target compiles without.", Package::targetName(target), Package::stageName(stage.kind), stage.name, function)));
+    }
 }
 
 std::string GlslTranslator::translate(const Translation::Stage& stage, const Package::Code& view, std::uint32_t version, Package::Function& function, const ShaderSource& source) {
@@ -86,6 +100,9 @@ std::string GlslTranslator::translate(const Translation::Stage& stage, const Pac
             if (compiler.get_name(combined.combined_id) != texture + "_" + sampler) {
                 throw CompileError(source.diagnose(written.location, std::format("The texture \"{}\" and the sampler \"{}\" combine into \"{}_{}\", which the GLSL targets cannot name. Rename the texture or the sampler.", texture, sampler, texture, sampler)));
             }
+        }
+        if (options.es && version == kEmbeddedVersion) {
+            checkFunctions(text, view.target, written, source);
         }
         return text;
     } catch (const spirv_cross::CompilerError& error) {

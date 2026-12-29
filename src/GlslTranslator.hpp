@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "ShaderSource.hpp"
@@ -27,6 +29,13 @@ class GlslTranslator {
 
     // Translates a stage of a program, whose code `Translation::view` gives, into the version of its program and returns its source with the entry point in the function. Throws `CompileError`.
     [[nodiscard]] static std::string translate(const Translation::Stage& stage, const Package::Code& view, std::uint32_t version, Package::Function& function, const ShaderSource& source);
+
+  private:
+    // The functions that GLSL ES has from version 3.10 on and that SPIRV-Cross writes for an earlier one too, whose names it keeps from every function of the source.
+    static constexpr std::array<std::string_view, 16> kLaterFunctions = {"bitCount", "bitfieldExtract", "bitfieldInsert", "bitfieldReverse", "findLSB", "findMSB", "frexp", "imulExtended", "ldexp", "packSnorm4x8", "packUnorm4x8", "uaddCarry", "umulExtended", "unpackSnorm4x8", "unpackUnorm4x8", "usubBorrow"};
+
+    // Throws `CompileError` for code of GLSL ES 3.00 that calls a function which came later.
+    static void checkFunctions(const std::string& text, Package::Target target, const ShaderSource::Stage& stage, const ShaderSource& source);
 };
 
 } // namespace haylen::shaderc
